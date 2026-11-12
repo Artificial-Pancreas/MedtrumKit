@@ -303,7 +303,7 @@ public extension MedtrumPumpManager {
             warnOfUncertainBolus(dose)
         } else {
             pumpDelegate.notify { delegate in
-                delegate?.pumpManager(self, didError: .uncertainDelivery)
+                await delegate?.pumpManager(self, didError: .uncertainDelivery)
             }
         }
         emitAlert(alertType: .bolusCountedAsDeliveredAtSessionEnd(units: dose.value, sentAt: dose.sentAt ?? dose.startDate))

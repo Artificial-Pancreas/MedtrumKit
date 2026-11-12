@@ -334,7 +334,7 @@ public extension MedtrumPumpManager {
         }
         state.unconfirmedTempBasal = nil
         pumpDelegate.notify { delegate in
-            delegate?.pumpManager(self, didError: .uncertainDelivery)
+            await delegate?.pumpManager(self, didError: .uncertainDelivery)
         }
     }
 
@@ -460,7 +460,7 @@ public extension MedtrumPumpManager {
                 return
             }
 
-            delegate.pumpManager(self, didError: .uncertainDelivery)
+            await delegate.pumpManager(self, didError: .uncertainDelivery)
         }
     }
 
@@ -622,7 +622,7 @@ public extension MedtrumPumpManager {
             }
         }
         pumpDelegate.notify { delegate in
-            delegate?.pumpManager(self, didError: .uncertainDelivery)
+            await delegate?.pumpManager(self, didError: .uncertainDelivery)
         }
     }
 

@@ -226,15 +226,6 @@ public class MedtrumPumpManager: DeviceManager {
         MedtrumPumpManager.onboardingSupportedBolusVolumes
     }
 
-    public var delegateQueue: DispatchQueue! {
-        get {
-            pumpDelegate.queue
-        }
-        set {
-            pumpDelegate.queue = newValue
-        }
-    }
-
     public func roundToSupportedBolusVolume(units: Double) -> Double {
         supportedBolusVolumes.last(where: { $0 <= units + Self.stepNoise }) ?? 0
     }
@@ -333,7 +324,7 @@ public class MedtrumPumpManager: DeviceManager {
                 return
             }
 
-            delegate.pumpManagerBLEHeartbeatDidFire(self)
+            await delegate.pumpManagerBLEHeartbeatDidFire(self)
         }
     }
 
