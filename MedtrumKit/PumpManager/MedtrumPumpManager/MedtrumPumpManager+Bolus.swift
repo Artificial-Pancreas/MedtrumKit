@@ -21,7 +21,7 @@ public extension MedtrumPumpManager {
     }
 
     func enactBolus(
-        decisionId: UUID? = nil,
+        doseId: UUID,
         units: Double,
         activationType: LoopKit.BolusActivationType,
         completion: @escaping (LoopKit.PumpManagerError?) -> Void
@@ -173,6 +173,7 @@ public extension MedtrumPumpManager {
             }
 
             let doseEntry = UnfinalizedDose(
+                doseId: doseId,
                 units: units,
                 duration: duration,
                 activationType: activationType,
@@ -180,7 +181,6 @@ public extension MedtrumPumpManager {
                 confirmation: outcome == .unknown ? .uncertain : .confirmed,
                 startDate: sentAt
             )
-            doseEntry.decisionId = decisionId
             doseEntry.noteCommand(sentAt: sentAt, uptime: sentUptime, sequence: sequenceAtSend, patchId: sequencePatchId)
             doseEntry.noteWritten(at: writtenAt, uptime: writtenUptime)
 

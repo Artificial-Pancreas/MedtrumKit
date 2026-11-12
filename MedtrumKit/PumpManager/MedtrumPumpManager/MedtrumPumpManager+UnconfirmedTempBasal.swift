@@ -210,6 +210,7 @@ public extension MedtrumPumpManager {
             }
 
             let dose = UnfinalizedDose(
+                doseId: nil,
                 tempRate: pending.unitsPerHour,
                 duration: pending.duration,
                 insulinType: state.insulinType,
@@ -505,6 +506,7 @@ public extension MedtrumPumpManager {
         let restarted = unansweredStartOffset(of: unconfirmed, sentAt: sentAt, patchTime: basal.startTime) > Self.recordMatchWindow
         let start = restarted ? sentAt : unansweredStart(of: unconfirmed, sentAt: sentAt, patchTime: basal.startTime, notAfter: receivedAt)
         let tempBasalDose = UnfinalizedDose(
+            doseId: pending.doseId,
             tempRate: pending.value,
             duration: pending.estimatedEndDate.timeIntervalSince(pending.startDate),
             insulinType: pending.insulinType,
@@ -565,6 +567,7 @@ public extension MedtrumPumpManager {
         let span = unansweredSpan(of: unconfirmed, sentAt: sentAt, patchTime: record.startTime, notAfter: now(), lasting: record.duration)
         let start = span.start
         let tempBasalDose = UnfinalizedDose(
+            doseId: pending.doseId,
             tempRate: pending.value,
             duration: pending.estimatedEndDate.timeIntervalSince(pending.startDate),
             insulinType: pending.insulinType,

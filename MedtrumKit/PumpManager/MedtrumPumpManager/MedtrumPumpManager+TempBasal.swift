@@ -2,16 +2,16 @@ import LoopKit
 
 public extension MedtrumPumpManager {
     func enactTempBasal(
-        decisionId: UUID? = nil,
+        doseId: UUID,
         unitsPerHour: Double,
         for duration: TimeInterval,
         completion: @escaping (LoopKit.PumpManagerError?) -> Void
     ) {
-        enactTempBasal(decisionId: decisionId, unitsPerHour: unitsPerHour, duration: duration, automatic: true, completion: completion)
+        enactTempBasal(doseId: doseId, unitsPerHour: unitsPerHour, duration: duration, automatic: true, completion: completion)
     }
 
     func enactTempBasal(
-        decisionId: UUID? = nil,
+        doseId: UUID?,
         unitsPerHour: Double,
         duration: TimeInterval,
         automatic: Bool,
@@ -279,6 +279,7 @@ public extension MedtrumPumpManager {
                 }
 
                 let unconfirmed = UnfinalizedDose(
+                    doseId: doseId,
                     tempRate: unitsPerHour,
                     duration: duration,
                     insulinType: self.state.insulinType,
@@ -286,7 +287,6 @@ public extension MedtrumPumpManager {
                     confirmation: .uncertain,
                     startDate: sentAt
                 )
-                unconfirmed.decisionId = decisionId
                 unconfirmed.noteWritten(at: writtenAt, uptime: writtenUptime)
                 let kept = self.keepUnconfirmedTempBasal(
                     unconfirmed,
@@ -322,13 +322,13 @@ public extension MedtrumPumpManager {
             self.log.info("Set temp basal!")
 
             let tempBasalDose = UnfinalizedDose(
+                doseId: doseId,
                 tempRate: unitsPerHour,
                 duration: duration,
                 insulinType: self.state.insulinType,
                 automatic: automatic,
                 startDate: max(self.now(), Self.earliestAfter(self.state.basalDose))
             )
-            tempBasalDose.decisionId = decisionId
             tempBasalDose.noteCommand(sentAt: sentAt, uptime: sentUptime, sequence: sequenceAtSend)
             tempBasalDose.noteWritten(at: writtenAt, uptime: writtenUptime)
 

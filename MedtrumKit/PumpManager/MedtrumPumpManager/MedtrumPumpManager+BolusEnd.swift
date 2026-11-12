@@ -350,6 +350,7 @@ public extension MedtrumPumpManager {
                     )
                 } else {
                     let dose = UnfinalizedDose(
+                        doseId: nil,
                         units: pending.units,
                         duration: estimatedDuration(toBolus: pending.units),
                         activationType: pending.automatic ? .automatic : .manualNoRecommendation,
