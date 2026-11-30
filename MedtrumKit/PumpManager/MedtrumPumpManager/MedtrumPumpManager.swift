@@ -372,7 +372,8 @@ public extension MedtrumPumpManager {
             basalDeliveryState: state.basalDeliveryState,
             bolusState: state.bolusDeliveryState,
             insulinType: state.insulinType,
-            deliveryIsUncertain: state.deliveryIsUncertain
+            deliveryIsUncertain: state.deliveryIsUncertain,
+            reservoirLevel: state.patchId.isEmpty ? nil : .measured(units: state.pumpState == .reservoirEmpty ? 0 : state.reservoir)
         )
     }
 
