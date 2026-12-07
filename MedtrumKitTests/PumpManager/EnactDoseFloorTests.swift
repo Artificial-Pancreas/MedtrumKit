@@ -39,7 +39,7 @@ final class EnactDoseFloorTests: XCTestCase {
 
     private func enactTempBasal(_ unitsPerHour: Double) {
         let done = expectation(description: "temp basal")
-        pumpManager.enactTempBasal(unitsPerHour: unitsPerHour, for: .minutes(30)) { error in
+        pumpManager.enactTempBasal(doseId: UUID(), unitsPerHour: unitsPerHour, for: .minutes(30)) { error in
             XCTAssertNil(error)
             done.fulfill()
         }
@@ -48,7 +48,7 @@ final class EnactDoseFloorTests: XCTestCase {
 
     private func enactBolus(_ units: Double) {
         let done = expectation(description: "bolus")
-        pumpManager.enactBolus(units: units, activationType: .manualNoRecommendation) { error in
+        pumpManager.enactBolus(doseId: UUID(), units: units, activationType: .manualNoRecommendation) { error in
             XCTAssertNil(error)
             done.fulfill()
         }
@@ -115,7 +115,7 @@ final class EnactDoseFloorTests: XCTestCase {
 
     func testBolusBelowMinimumFailsWithoutWrite() {
         let done = expectation(description: "bolus")
-        pumpManager.enactBolus(units: 0.03, activationType: .manualNoRecommendation) { error in
+        pumpManager.enactBolus(doseId: UUID(), units: 0.03, activationType: .manualNoRecommendation) { error in
             guard case let .deviceState(deviceError)? = error,
                   case .isBelowMinimumBolus? = deviceError as? MedtrumConnectError
             else {

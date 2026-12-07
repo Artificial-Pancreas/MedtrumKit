@@ -36,13 +36,13 @@ final class EnactBolusTests: XCTestCase {
 
     func testSecondBolusWhileFirstIsBeingSentIsRejectedAndFirstIsKept() {
         let first = expectation(description: "first bolus")
-        pumpManager.enactBolus(units: 2.8, activationType: .manualNoRecommendation) { error in
+        pumpManager.enactBolus(doseId: UUID(), units: 2.8, activationType: .manualNoRecommendation) { error in
             XCTAssertNil(error)
             first.fulfill()
         }
 
         let second = expectation(description: "second bolus")
-        pumpManager.enactBolus(units: 0.3, activationType: .automatic) { error in
+        pumpManager.enactBolus(doseId: UUID(), units: 0.3, activationType: .automatic) { error in
             guard case let .deviceState(deviceError)? = error,
                   case .isBolussing? = deviceError as? MedtrumConnectError
             else {
@@ -64,7 +64,7 @@ final class EnactBolusTests: XCTestCase {
     func testFailedBolusReleasesTheClaimWithoutRecordingADose() {
         bluetooth.writeResults = [.failure(error: .invalidResponse(code: 8))]
         let failed = expectation(description: "failed bolus")
-        pumpManager.enactBolus(units: 1, activationType: .manualNoRecommendation) { error in
+        pumpManager.enactBolus(doseId: UUID(), units: 1, activationType: .manualNoRecommendation) { error in
             XCTAssertNotNil(error)
             failed.fulfill()
         }
@@ -74,7 +74,7 @@ final class EnactBolusTests: XCTestCase {
         XCTAssertNil(pumpManager.state.bolusDose)
 
         let retried = expectation(description: "retried bolus")
-        pumpManager.enactBolus(units: 1, activationType: .manualNoRecommendation) { error in
+        pumpManager.enactBolus(doseId: UUID(), units: 1, activationType: .manualNoRecommendation) { error in
             XCTAssertNil(error)
             retried.fulfill()
         }
