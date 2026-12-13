@@ -9,9 +9,11 @@ extension ManagerTempBasalScenarioTests {
         inCommand: FakeMedtrumLink.Answer,
         afterCommand: FakeMedtrumLink.Answer? = nil,
         patchUTCOffset: TimeInterval? = nil,
-        advancingClock: TimeInterval = 0
+        advancingClock: TimeInterval = 0,
+        zeroDoseId: UUID? = nil,
+        oneDoseId: UUID = UUID()
     ) {
-        startUnansweredTempBasal(patchUTCOffset: patchUTCOffset)
+        startUnansweredTempBasal(patchUTCOffset: patchUTCOffset, doseId: zeroDoseId)
         advanceClock(by: advancingClock)
         let c1 = Self.patchTime(399_933_337 + 300)
         link.script(CommandType.CANCEL_TEMP_BASAL, PatchBytes.segmentAnswer(
@@ -24,7 +26,7 @@ extension ManagerTempBasalScenarioTests {
         if let afterCommand {
             link.script(CommandType.GET_RECORD, afterCommand)
         }
-        XCTAssertNil(commandTempBasal(1, duration: 30 * Self.minute))
+        XCTAssertNil(commandTempBasal(1, duration: 30 * Self.minute, doseId: oneDoseId))
         settle()
     }
 
@@ -72,6 +74,23 @@ extension ManagerTempBasalScenarioTests {
         XCTAssertEqual(batch[0].deliveredUnits ?? 0, 0.1, accuracy: 0.001)
         XCTAssertEqual(pumpManager.recordStore.records.first { $0.id == 120 }?.outcome?.hasPrefix("finalized unconfirmed temp basal"), true)
         assertCountedAheadOfTheOne()
+    }
+
+    /// The same, the host's dose ids on the commands: the zero one, kept unconfirmed and final from its record, carries
+    /// its own; the 1 U/h one its own on every report
+    func testUnansweredTempBasalFinalFromItsRecordCarriesItsCommandsDoseId() throws {
+        let zero = UUID()
+        let one = UUID()
+        setAfterTheUnansweredTempBasal(inCommand: .fragments(Self.recordOfTheZero), advancingClock: 302, zeroDoseId: zero, oneDoseId: one)
+        XCTAssertNil(pumpManager.state.unconfirmedTempBasal)
+
+        let zeroReports = reports(of: .tempBasal).filter { $0.unitsPerHour == 0 }
+        XCTAssertFalse(zeroReports.isEmpty)
+        XCTAssertTrue(zeroReports.allSatisfy { $0.doseId == zero })
+        XCTAssertTrue(zeroReports.contains { !$0.isMutable }, "final from its record")
+        let oneReports = reports(of: .tempBasal).filter { $0.unitsPerHour == 1 }
+        XCTAssertFalse(oneReports.isEmpty)
+        XCTAssertTrue(oneReports.allSatisfy { $0.doseId == one })
     }
 
     private func assertCountedAheadOfTheOne(byRecord: Bool = true, file: StaticString = #filePath, line: UInt = #line) {
@@ -366,7 +385,7 @@ extension ManagerTempBasalScenarioTests {
         notifyOnTheManagersClock(PatchBytes.basalNotification(
             type: .STANDARD, sequence: 120, patchId: 251, start: Self.c1.addingTimeInterval(2), rate: 0.7
         ))
-        delegate.queue.sync {}
+        drainHost()
         XCTAssertTrue(reports(of: .resume).isEmpty, "the resume held back with the suspend")
         XCTAssertTrue(reports(of: .suspend).isEmpty, "the suspend still held back")
         XCTAssertEqual(pumpManager.state.basalDose.type, .resume)
@@ -393,7 +412,7 @@ extension ManagerTempBasalScenarioTests {
         notifyOnTheManagersClock(PatchBytes.basalNotification(
             type: .STANDARD, sequence: 120, patchId: 251, start: haltedAt.addingTimeInterval(4), rate: 0.7
         ))
-        delegate.queue.sync {}
+        drainHost()
         XCTAssertEqual(pumpManager.state.basalDose.type, .resume, "the resume held with the suspend")
 
         release.signal()
@@ -494,7 +513,7 @@ extension ManagerTempBasalScenarioTests {
         ))
         advanceClock(by: 60)
         notifyOnTheManagersClock(Self.halted(at: Self.c1.addingTimeInterval(62), newestRecord: 120))
-        delegate.queue.sync {}
+        drainHost()
         XCTAssertTrue(reports(of: .suspend).isEmpty, "both suspends held back")
         XCTAssertTrue(reports(of: .resume).isEmpty, "the resume held back with them")
         XCTAssertEqual(pumpManager.state.basalDose.type, .suspend)
@@ -599,6 +618,7 @@ extension ManagerTempBasalScenarioTests {
         startUnansweredTempBasal()
         advanceClock(by: 302)
         let bolus = UnfinalizedDose(
+            doseId: nil,
             units: 1,
             duration: 40,
             activationType: .manualNoRecommendation,
@@ -955,7 +975,7 @@ extension ManagerTempBasalScenarioTests {
         let patchNow = Self.patchTime(399_933_337)
         let state = activePatchState(patchId: 251, scheduledRate: 0.7, sequence: 119, reservoir: 150)
         let sentAt = Date.now.addingTimeInterval(-30 * Self.minute)
-        let pending = UnfinalizedDose(tempRate: 1.2, duration: Self.hour, insulinType: nil, automatic: true, confirmation: .uncertain, startDate: sentAt)
+        let pending = UnfinalizedDose(doseId: nil, tempRate: 1.2, duration: Self.hour, insulinType: nil, automatic: true, confirmation: .uncertain, startDate: sentAt)
         pending.noteCommand(sentAt: sentAt, uptime: nil, sequence: 119, priorSegmentStart: patchNow.addingTimeInterval(-Self.hour))
         state.unconfirmedTempBasal = pending
         state.basalState = .tempBasal

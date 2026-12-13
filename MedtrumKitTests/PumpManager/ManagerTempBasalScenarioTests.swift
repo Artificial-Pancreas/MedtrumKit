@@ -611,6 +611,7 @@ final class ManagerTempBasalScenarioTests: MedtrumManagerTestCase {
         let state = activePatchState(patchId: 251, scheduledRate: 0.7, sequence: 119, reservoir: 172.1)
         let sentAt = Date.now.addingTimeInterval(-300)
         let pending = UnfinalizedDose(
+            doseId: nil,
             tempRate: 0,
             duration: Self.hour,
             insulinType: nil,

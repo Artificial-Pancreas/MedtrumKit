@@ -86,7 +86,7 @@ final class ManagerRecordHistoryTests: MedtrumManagerTestCase {
 
     func testTheFillReadsNothingWhileABolusRuns() {
         makeHistoryManager(sequence: 3)
-        let bolus = UnfinalizedDose(units: 1.0, duration: 60, activationType: .manualNoRecommendation, insulinType: nil)
+        let bolus = UnfinalizedDose(doseId: nil, units: 1.0, duration: 60, activationType: .manualNoRecommendation, insulinType: nil)
         pumpManager.withDoseReportLock { pumpManager.state.bolusDose = bolus }
 
         let fill = pumpManager.readMissingRecords()

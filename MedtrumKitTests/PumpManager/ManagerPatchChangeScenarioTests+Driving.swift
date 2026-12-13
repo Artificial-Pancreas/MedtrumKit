@@ -18,6 +18,7 @@ extension ManagerPatchChangeScenarioTests {
         confirmation: UnfinalizedDose.Confirmation = .uncertain
     ) -> UnfinalizedDose {
         let bolus = UnfinalizedDose(
+            doseId: nil,
             units: units,
             duration: units * Self.minute,
             activationType: .manualNoRecommendation,
