@@ -95,7 +95,8 @@ public extension MedtrumPumpManager {
                     sentAt: sentAt,
                     sequenceAtSend: sequenceAtSend,
                     sequencePatchId: sequencePatchId,
-                    automatic: activationType.isAutomatic
+                    automatic: activationType.isAutomatic,
+                    doseId: doseId
                 )
                 self.pendingDoseHandedOut = false
             }

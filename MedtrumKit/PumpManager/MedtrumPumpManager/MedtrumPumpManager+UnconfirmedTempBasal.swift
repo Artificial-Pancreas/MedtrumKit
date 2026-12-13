@@ -210,7 +210,7 @@ public extension MedtrumPumpManager {
             }
 
             let dose = UnfinalizedDose(
-                doseId: nil,
+                doseId: pending.doseId,
                 tempRate: pending.unitsPerHour,
                 duration: pending.duration,
                 insulinType: state.insulinType,

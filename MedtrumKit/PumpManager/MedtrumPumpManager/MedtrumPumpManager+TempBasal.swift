@@ -178,7 +178,8 @@ public extension MedtrumPumpManager {
                         cancelAnswer.flatMap {
                             self.cancelSegmentOnPatch(at: at, cancel: $0, cancelSentAt: cancelSentAt, tempBasal: self.state.basalDose)
                         }
-                    }
+                    },
+                    doseId: doseId
                 )
                 self.pendingDoseHandedOut = false
                 return priorSegmentStart
