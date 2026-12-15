@@ -148,6 +148,7 @@ public class MedtrumPumpManager: DeviceManager {
         link = BluetoothManager(knownPeripheralIdentifier: state.peripheralIdentifier)
         refreshLogDeviceIdentifier()
 
+        // watchOS: no lifecycle observer yet - the record history is not committed as the app goes to the background
         #if os(iOS)
             NotificationCenter.default.addObserver(
                 self,
