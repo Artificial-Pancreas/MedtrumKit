@@ -207,6 +207,14 @@ public class MedtrumPumpManager: DeviceManager {
         self.init(state: MedtrumPumpState(rawValue: rawState))
     }
 
+    /// `PluginConfigurationSharing`: drives the patch another controller exported - see `adoptedState`
+    public required convenience init?(adopting configuration: SharedPluginConfiguration, localState: [String: Any]?) {
+        guard let state = Self.adoptedState(from: configuration, localState: localState) else {
+            return nil
+        }
+        self.init(state: state)
+    }
+
     public var isOnboarded: Bool {
         state.isOnboarded
     }

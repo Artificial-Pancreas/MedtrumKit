@@ -106,6 +106,20 @@ enum StateSyncer {
                 state.sessionStartSequence = Int(storage.sequence)
             }
 
+            // The first status naming the newest record since control was taken: where the other controller's window ends.
+            // Adopted from it - no release of this state's own - the patch is taken up here as for a new patch id: the
+            // records up to here are the other controller's.
+            if state.takeUpPending {
+                state.takeUpPending = false
+                state.controlTakenAtSequence = Int(storage.sequence)
+                if state.releasedAt == nil {
+                    state.sessionStartSequence = max(state.sessionStartSequence ?? 0, Int(storage.sequence))
+                }
+                logger.info(
+                    "Control taken up at record \(storage.sequence), session start \(state.sessionStartSequence.map { "#\($0)" } ?? "-")"
+                )
+            }
+
             state.currentSequenceNumber = max(state.currentSequenceNumber, Int(storage.sequence))
             if Int(storage.sequence) >= state.currentSequenceNumber {
                 pumpManager.noteRecordSequenceConfirmed(
