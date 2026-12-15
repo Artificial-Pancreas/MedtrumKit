@@ -1,7 +1,9 @@
 import CoreBluetooth
 import HealthKit
 import LoopKit
-import UIKit
+#if os(iOS)
+    import UIKit
+#endif
 
 public class MedtrumPumpManager: DeviceManager {
     public let pluginIdentifier = "Medtrum"
@@ -146,12 +148,14 @@ public class MedtrumPumpManager: DeviceManager {
         link = BluetoothManager(knownPeripheralIdentifier: state.peripheralIdentifier)
         refreshLogDeviceIdentifier()
 
-        NotificationCenter.default.addObserver(
-            self,
-            selector: #selector(appMovedToBackground),
-            name: UIApplication.didEnterBackgroundNotification,
-            object: nil
-        )
+        #if os(iOS)
+            NotificationCenter.default.addObserver(
+                self,
+                selector: #selector(appMovedToBackground),
+                name: UIApplication.didEnterBackgroundNotification,
+                object: nil
+            )
+        #endif
 
         takeOverPendingBolus()
         takeOverPendingTempBasal()
@@ -342,9 +346,11 @@ public class MedtrumPumpManager: DeviceManager {
         issueHeartbeatIfNeeded()
     }
 
-    @objc func appMovedToBackground() {
-        recordHistory?.commit()
-    }
+    #if os(iOS)
+        @objc func appMovedToBackground() {
+            recordHistory?.commit()
+        }
+    #endif
 }
 
 public extension MedtrumPumpManager {
