@@ -183,6 +183,14 @@ public class MedtrumPumpState: RawRepresentable {
         uncertainDeliveriesStorage = Locked(
             (rawValue["uncertainDeliveries"] as? [UncertainDelivery.RawValue] ?? []).compactMap(UncertainDelivery.init(rawValue:))
         )
+        // Not kept by earlier versions: never handed to another controller
+        controlReleasedStorage = Locked(rawValue["controlReleased"] as? Bool ?? false)
+        releasedAt = rawValue["releasedAt"] as? Date
+        releasedAtSequence = rawValue["releasedAtSequence"] as? Int
+        controlTakenAt = rawValue["controlTakenAt"] as? Date
+        controlTakenAtSequence = rawValue["controlTakenAtSequence"] as? Int
+        takeUpPending = rawValue["takeUpPending"] as? Bool ?? false
+
         settleOrphanedUncertainDeliveries(at: Date.now)
     }
 
@@ -258,6 +266,9 @@ public class MedtrumPumpState: RawRepresentable {
 
         basalDose = UnfinalizedDose.defaultBasalDose(basalSchedule: basalSchedule, insulineType: insulinType)
         basalDoseIsPlaceholder = true
+
+        controlReleasedStorage = Locked(false)
+        takeUpPending = false
     }
 
     public var rawValue: RawValue {
@@ -330,6 +341,18 @@ public class MedtrumPumpState: RawRepresentable {
         value["expiryMode"] = expiryMode.rawValue
         value["notificationAfterActivation"] = notificationAfterActivation
 
+        // Only once handed to another controller: a state that never was saves what it did before
+        if isControlReleased {
+            value["controlReleased"] = true
+        }
+        value["releasedAt"] = releasedAt
+        value["releasedAtSequence"] = releasedAtSequence
+        value["controlTakenAt"] = controlTakenAt
+        value["controlTakenAtSequence"] = controlTakenAtSequence
+        if takeUpPending {
+            value["takeUpPending"] = true
+        }
+
         if let previousPatch = previousPatch {
             do {
                 value["previousPatch"] = try JSONEncoder().encode(previousPatch)
@@ -388,7 +411,38 @@ public class MedtrumPumpState: RawRepresentable {
         bolusesFinalWithoutRecord = []
         possibleBolusRecords = []
         releasedBolusBacklogRecord = nil
+        releasedAtSequence = nil
+        controlTakenAtSequence = nil
+        takeUpPending = false
     }
+
+    // MARK: Hand-off to another controller
+
+    /// Control of the patch is released to another controller (`MedtrumPumpManager.releaseControl`): nothing connects to
+    /// it and nothing is sent to it until it is taken back. Saved: a relaunch stays released.
+    public var isControlReleased: Bool {
+        get { controlReleasedStorage.value }
+        set { controlReleasedStorage.value = newValue }
+    }
+
+    private let controlReleasedStorage: Locked<Bool>
+
+    /// When control was last released, on the manager's clock, and the newest record of the patch known then
+    /// (`currentSequenceNumber`): where the other controller's window starts. Kept after the take, with where it ends.
+    /// Nil: never released. The sequence is per patch: nil once the records are another patch's.
+    public var releasedAt: Date?
+    public var releasedAtSequence: Int?
+
+    /// When control was last taken - back after a release, or by adopting the patch from another controller - and the
+    /// newest record the first status after it named: where that window ends. The sequence is nil until that status
+    /// (`takeUpPending`), and per patch.
+    public var controlTakenAt: Date?
+    public var controlTakenAtSequence: Int?
+
+    /// Control was taken and no status naming the newest record has come since: the next one sets
+    /// `controlTakenAtSequence` - and, for a state adopted from another controller (no release of its own,
+    /// `releasedAt` nil), the session start, so the records up to it are never taken for its own (`StateSyncer`)
+    public var takeUpPending: Bool
 
     public var patchActivatedAt: Date?
     public var patchGracePeriodFrom: Date? {
