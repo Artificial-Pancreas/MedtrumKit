@@ -82,6 +82,8 @@ public class MedtrumPumpState: RawRepresentable {
         maxDailyInsulin = rawValue["maxDailyInsulin"] as? Double ?? 100
         initialReservoir = rawValue["initialReservoir"] as? Double
         reservoir = rawValue["reservoir"] as? Double ?? 0
+        // Not kept by earlier versions: then unknown until the next status with the reservoir
+        reservoirReadAt = rawValue["reservoirReadAt"] as? Date
         battery = rawValue["battery"] as? Double ?? 0
         notificationAfterActivation = rawValue["notificationAfterActivation"] as? TimeInterval ?? .hours(72)
 
@@ -321,6 +323,7 @@ public class MedtrumPumpState: RawRepresentable {
         value["awaitingRecord"] = awaitingRecord.map(\.rawValue)
         value["uncertainDeliveries"] = uncertainDeliveries.map(\.rawValue)
         value["reservoir"] = reservoir
+        value["reservoirReadAt"] = reservoirReadAt
         value["battery"] = battery
         value["basalState"] = basalState.rawValue
         value["alarmSetting"] = alarmSetting.rawValue
@@ -424,7 +427,21 @@ public class MedtrumPumpState: RawRepresentable {
     public var activationSentAt: Date?
     public var initialReservoir: Double?
     public var reservoir: Double
+    /// When a status last carried the reservoir - see `noteReservoir`. Nil until one did.
+    public var reservoirReadAt: Date?
     public var battery: Double
+
+    /// A reservoir level read at `date`: the one place it is taken. The first of an activated patch - `patchActivated` -
+    /// is its starting level. Returns whether the level changed.
+    @discardableResult func noteReservoir(_ units: Double, at date: Date, patchActivated: Bool) -> Bool {
+        reservoirReadAt = date
+        let changed = reservoir != units
+        reservoir = units
+        if patchActivated, initialReservoir == nil {
+            initialReservoir = units
+        }
+        return changed
+    }
 
     public var maxHourlyInsulin: Double
     public var maxDailyInsulin: Double

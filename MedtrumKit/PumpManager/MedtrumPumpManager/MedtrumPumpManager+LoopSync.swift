@@ -7,13 +7,20 @@ public extension MedtrumPumpManager {
 
         let age = Date.now.timeIntervalSince(state.lastSync)
 
-        guard let activatedAt = state.patchActivatedAt,
-              age > Self.loopSyncFreshnessInterval ||
-              Date.now.timeIntervalSince(activatedAt) < .minutes(4) ||
-              isRunningBolusOverdue
-        else {
-            log.info("Skipping status update -> data is fresh or not active: \(Int(age)) sec")
+        guard let activatedAt = state.patchActivatedAt else {
+            log.info("Skipping status update -> patch not active")
             completion?(nil)
+            return
+        }
+
+        // Fresh or not, a bolus past its deadline is settled by a full status
+        guard age > Self.loopSyncFreshnessInterval ||
+            Date.now.timeIntervalSince(activatedAt) < .minutes(4) ||
+            isRunningBolusOverdue
+        else {
+            // The last sync, not nil: a caller that checks it takes nil as no contact
+            log.info("Skipping status update -> data is fresh: \(Int(age)) sec")
+            completion?(state.lastSync)
             return
         }
 
@@ -42,10 +49,7 @@ public extension MedtrumPumpManager {
 
         #if targetEnvironment(simulator)
             pumpDelegate.notify { delegate in
-                self.state.reservoir = Double(Int.random(in: 10 ..< 200))
-                if self.state.initialReservoir == nil {
-                    self.state.initialReservoir = self.state.reservoir
-                }
+                self.state.noteReservoir(Double(Int.random(in: 10 ..< 200)), at: Date.now, patchActivated: true)
 
                 _ = try? await delegate?.pumpManager(self, didReadReservoirValue: self.state.reservoir, at: Date.now)
 

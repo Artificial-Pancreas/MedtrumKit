@@ -71,16 +71,8 @@ enum StateSyncer {
                 pumpManager.emitAlert(alertType: .lowReservoir(level: reservoir))
             }
 
-            if state.reservoir != reservoir {
-                state.reservoir = reservoir
-
-                if fullSync, hasActivatedPatch {
-                    pumpManager.emitReservoirLevel()
-                }
-            }
-
-            if hasActivatedPatch, state.initialReservoir == nil {
-                state.initialReservoir = reservoir
+            if state.noteReservoir(reservoir, at: syncDate, patchActivated: hasActivatedPatch), fullSync, hasActivatedPatch {
+                pumpManager.emitReservoirLevel()
             }
         }
 
