@@ -74,6 +74,9 @@ extension RecordSyncer {
         let store = pumpManager.recordStore
         var records: [GetRecordResponse] = []
         var unread: String?
+        // Left running at the release: its own record follows the other controller's boluses while it ran, read up to
+        // `loanEndMaxRecords` of them - with the longer budget, nothing of the loop's held up yet
+        let loan = pumpManager.isLoanEnd(ending)
 
         let suspendedDeadline = max(
             deadline,
@@ -82,16 +85,19 @@ extension RecordSyncer {
 
         if let last = pumpManager.lastRecordToRead(for: ending), !patchId.isEmpty {
             let first = state.syncedSequenceNumber + 1
+            let readLast = loan ? min(last, first + MedtrumPumpManager.loanEndMaxRecords - 1) : last
 
             if last < first {
                 unread = "its record \(last) was read before it ended"
-            } else if last - first >= MedtrumPumpManager.tempBasalEndMaxRecords {
+            } else if state.takeUpPending {
+                unread = "no status named the newest record since control was taken"
+            } else if !loan, last - first >= MedtrumPumpManager.tempBasalEndMaxRecords {
                 unread = "records \(first)...\(last) are too many to read now"
             } else {
-                logger.info("Reading records \(first)...\(last), of the temp basal of \(ending.dose.startDate) that ended")
+                logger.info("Reading records \(first)...\(readLast), of the temp basal of \(ending.dose.startDate) that ended")
 
-                reading: for sequence in first ... last {
-                    let longer = pumpManager.readsLongerAsTempBasalEnds
+                reading: for sequence in first ... readLast {
+                    let longer = loan || pumpManager.readsLongerAsTempBasalEnds
                     let left = (longer ? suspendedDeadline : deadline).timeIntervalSince(pumpManager.now())
                     guard left >= MedtrumPumpManager.tempBasalEndRecordReadMinimum else {
                         let budget = longer ? MedtrumPumpManager.tempBasalEndSuspendedReadBudget : MedtrumPumpManager.tempBasalEndReadBudget
@@ -110,7 +116,7 @@ extension RecordSyncer {
                         }
                         records.append(response)
 
-                        if sequence < last, pumpManager.settlesTempBasalEnd(ending, records: records) {
+                        if sequence < readLast, pumpManager.settlesTempBasalEnd(ending, records: records) {
                             logger.info(
                                 "Record(s) up to \(sequence) settle the temp basal of \(ending.dose.startDate), " +
                                     "\(sequence + 1)...\(last) are left to the sync"
@@ -128,6 +134,9 @@ extension RecordSyncer {
                     }
                 }
 
+                if unread == nil, readLast < last, !pumpManager.settlesTempBasalEnd(ending, records: records) {
+                    unread = "records past \(readLast) are left to the sync"
+                }
                 if let unread {
                     logger.warning("Stopped reading the records of the temp basal of \(ending.dose.startDate): \(unread)")
                     store.setStatus(.failed(unread))
@@ -165,7 +174,7 @@ extension RecordSyncer {
         let state = pumpManager.state
         let patchId = state.patchId
         let first = state.syncedSequenceNumber + 1
-        guard !patchId.isEmpty, first <= last else {
+        guard !patchId.isEmpty, first <= last, !state.takeUpPending else {
             return
         }
         guard last - first < MedtrumPumpManager.tempBasalEndMaxRecords else {

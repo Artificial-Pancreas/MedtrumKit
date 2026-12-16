@@ -71,6 +71,14 @@ public extension MedtrumPumpManager {
     internal func reconcile(_ response: GetRecordResponse) -> String? {
         switch response.record {
         case let .bolus(record):
+            // The other controller's: the host has it from that controller's reports
+            if doseReportLock.withLock({ state.isInLoanWindow(response.sequence) }) {
+                log.info(
+                    "Record \(response.sequence): bolus of \(record.normalDelivered) U at \(record.startTime), written while " +
+                        "another controller held the patch - neither matched nor told of"
+                )
+                return Self.loanWindowOutcome
+            }
             guard record.type == .NORMAL else {
                 log.warning("Record \(response.sequence): \(record.type) bolus, we only deliver normal boluses")
                 return "not a normal bolus"
@@ -187,6 +195,20 @@ public extension MedtrumPumpManager {
             }
 
             return doseReportLock.withLock { () -> String in
+                // The other controller's - but for a part of the temp basal of ours running all along, restarted at
+                // patch-local midnight meanwhile. That of the one left running at the release, ended during it, is
+                // read as it is ended (`MedtrumPumpManager.isLoanEnd`).
+                if state.isInLoanWindow(response.sequence) {
+                    if let outcome = keepPartOfRunningTempBasal(record, response: response) {
+                        return outcome
+                    }
+                    log.info(
+                        "Record \(response.sequence): temp basal of \(record.rate) U/h at \(record.startTime), written while " +
+                            "another controller held the patch - not matched"
+                    )
+                    return Self.loanWindowOutcome
+                }
+
                 if let outcome = keepPartOfOpenTempBasal(record, response: response) {
                     return outcome
                 }
@@ -488,6 +510,9 @@ public extension MedtrumPumpManager {
         state.possibleBolusRecords = kept
         return taken
     }
+
+    /// For the record screen: a record written while another controller held the patch
+    internal static let loanWindowOutcome = "another controller's, while control was released"
 
     /// The unmatched bolus records looked at, and those possibly ours, kept: a patch session's worth, and some
     private static let unmatchedBolusRecordsKept = 50

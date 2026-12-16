@@ -139,6 +139,11 @@ enum RecordSyncer {
             logger.debug("Control of the patch is released, not reading records (\(trigger.rawValue))")
             return
         }
+        // Taken, and no status named the newest record since: where the other controller's records end is not known
+        guard !state.takeUpPending else {
+            logger.info("No status named the newest record since control was taken, not reading records (\(trigger.rawValue))")
+            return
+        }
 
         let began: Begin = trigger == .beforeStop ? (beginWaiting(trigger, timeout: beforeStopWait) ? .began : .running) : begin(trigger)
         switch began {

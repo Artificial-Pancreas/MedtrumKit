@@ -129,6 +129,7 @@ public extension MedtrumPumpManager {
             state.controlTakenAt = nil
             state.controlTakenAtSequence = nil
             state.takeUpPending = false
+            state.loanTempBasalStart = nil
             return nil
         }
         commandLock.unlock()
@@ -224,6 +225,13 @@ public extension MedtrumPumpManager {
         }
         if state.uncertainDeliveries.contains(where: { !$0.isSettled }) {
             return "an uncertain delivery is not settled"
+        }
+        // One window kept: the last loan's records are read before the next begins
+        if state.takeUpPending {
+            return "the patch was not heard from since control was taken"
+        }
+        if state.releasedAtSequence != nil, let takenAt = state.controlTakenAtSequence, state.syncedSequenceNumber < takenAt {
+            return "the records of the last loan are not read yet"
         }
         return nil
     }

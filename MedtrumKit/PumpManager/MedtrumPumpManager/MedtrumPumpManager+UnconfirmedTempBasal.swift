@@ -425,6 +425,18 @@ public extension MedtrumPumpManager {
             log.info("Status shows a \(basal.type) segment at \(basal.rate) U/h from \(basal.startTime): a temp basal of ours that ended")
             return
         }
+        // Set by the other controller while it held the patch - since the release, or before the take of a patch adopted
+        // from it: the host has it from that controller's reports
+        let startedAt = patchTimeOnOurClock(basal.startTime, notBefore: .distantPast, notAfter: receivedAt)
+        if let takenAt = state.controlTakenAt, startedAt < takenAt,
+           state.releasedAt.map({ startedAt >= $0.addingTimeInterval(-Self.recordMatchWindow) }) ?? true
+        {
+            log.info(
+                "Status shows a \(basal.type) segment at \(basal.rate) U/h from \(basal.startTime), set while another " +
+                    "controller held the patch: not warned of"
+            )
+            return
+        }
 
         log.error(
             "Status shows the patch running a \(basal.type) segment at \(basal.rate) U/h from \(basal.startTime) that is none " +

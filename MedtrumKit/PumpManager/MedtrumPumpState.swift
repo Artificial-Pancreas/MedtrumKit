@@ -190,6 +190,8 @@ public class MedtrumPumpState: RawRepresentable {
         controlTakenAt = rawValue["controlTakenAt"] as? Date
         controlTakenAtSequence = rawValue["controlTakenAtSequence"] as? Int
         takeUpPending = rawValue["takeUpPending"] as? Bool ?? false
+        loanTempBasalStart = rawValue["loanTempBasalStart"] as? Date
+        otherControllerDetectedAt = rawValue["otherControllerDetectedAt"] as? Date
 
         settleOrphanedUncertainDeliveries(at: Date.now)
     }
@@ -349,6 +351,8 @@ public class MedtrumPumpState: RawRepresentable {
         value["releasedAtSequence"] = releasedAtSequence
         value["controlTakenAt"] = controlTakenAt
         value["controlTakenAtSequence"] = controlTakenAtSequence
+        value["loanTempBasalStart"] = loanTempBasalStart
+        value["otherControllerDetectedAt"] = otherControllerDetectedAt
         if takeUpPending {
             value["takeUpPending"] = true
         }
@@ -414,6 +418,7 @@ public class MedtrumPumpState: RawRepresentable {
         releasedAtSequence = nil
         controlTakenAtSequence = nil
         takeUpPending = false
+        loanTempBasalStart = nil
     }
 
     // MARK: Hand-off to another controller
@@ -443,6 +448,29 @@ public class MedtrumPumpState: RawRepresentable {
     /// `controlTakenAtSequence` - and, for a state adopted from another controller (no release of its own,
     /// `releasedAt` nil), the session start, so the records up to it are never taken for its own (`StateSyncer`)
     public var takeUpPending: Bool
+
+    /// The start of the temp basal of ours left running at the release, ended once control was taken back
+    /// (`MedtrumPumpManager.endTempBasalOpenAtRelease`): its records are read by the loan's rules - see
+    /// `MedtrumPumpManager.isLoanEnd`. Saved, for a run killed during that read.
+    public var loanTempBasalStart: Date?
+
+    /// See `ExclusiveDeviceControl.otherControllerDetectedAt`. Nothing sets it yet - see `MedtrumPumpManager`; a take
+    /// clears it.
+    public var otherControllerDetectedAt: Date?
+
+    /// Whether record `sequence` was written while another controller held the patch: past the newest record known at
+    /// the release, up to the one the first status after the take named - every one past the release while that is not
+    /// known yet. Its own window only: none for a state adopted from another controller, whose records up to the take
+    /// are before its session start. Neither matched to a dose of ours nor told of - see `MedtrumPumpManager.reconcile`.
+    func isInLoanWindow(_ sequence: Int) -> Bool {
+        guard let releasedAtSequence, sequence > releasedAtSequence else {
+            return false
+        }
+        if let controlTakenAtSequence {
+            return sequence <= controlTakenAtSequence
+        }
+        return isControlReleased || takeUpPending
+    }
 
     public var patchActivatedAt: Date?
     public var patchGracePeriodFrom: Date? {

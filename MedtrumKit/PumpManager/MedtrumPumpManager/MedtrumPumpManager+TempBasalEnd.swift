@@ -467,8 +467,24 @@ public extension MedtrumPumpManager {
                 }
             }
 
-            if unread == nil, let lastRecord = ending.lastRecord,
-               let parts = tempBasalParts(of: dose, in: records, endingAt: ending.patchEnd, through: lastRecord)
+            if isLoanEnd(ending) {
+                // Left running at the release: by its own record, however many were read - else where it was released
+                state.loanTempBasalStart = nil
+                if let parts = loanTempBasalParts(of: dose, in: records, logging: true) {
+                    if let final = finalizeLoanEnd(dose, from: parts) {
+                        events.append(final)
+                    }
+                    for sequence in parts.sequences {
+                        outcomes[sequence] = "finalized temp basal \(dose.startDate)"
+                    }
+                } else if let final = estimateFinal(
+                    dose,
+                    because: (unread ?? "its record is not among those read") + " - it ends where control was released"
+                ) {
+                    events.append(final)
+                }
+            } else if unread == nil, let lastRecord = ending.lastRecord,
+                      let parts = tempBasalParts(of: dose, in: records, endingAt: ending.patchEnd, through: lastRecord)
             {
                 log.info(
                     "Record(s) \(parts.sequences.map(String.init).joined(separator: ", ")) finalize the temp basal of " +
@@ -556,6 +572,9 @@ public extension MedtrumPumpManager {
         doseReportLock.withLock { () -> Bool in
             guard openTempBasalEnds.allSatisfy({ openTempBasalParts(of: $0, in: records) != nil }) else {
                 return false
+            }
+            if isLoanEnd(ending) {
+                return loanTempBasalParts(of: ending.dose, in: records) != nil
             }
             guard let lastRecord = ending.lastRecord else {
                 return true

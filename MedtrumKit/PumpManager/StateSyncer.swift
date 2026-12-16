@@ -156,7 +156,11 @@ enum StateSyncer {
 
         var events: [NewPumpEvent] = []
         var endedTempBasal = false
-        if syncResponse.state.isDeliveryHalted {
+        // Control taken back: what the other controller left running is its own, not reported - see
+        // `MedtrumPumpManager.reconcileBasalAfterLoan`
+        if let afterLoan = pumpManager.reconcileBasalAfterLoan(syncResponse, receivedAt: receivedAt) {
+            endedTempBasal = afterLoan == .reconciled(endedTempBasal: true)
+        } else if syncResponse.state.isDeliveryHalted {
             if let suspended = recordSuspendIfDelivering(
                 pumpManager: pumpManager,
                 basal: syncResponse.basal,
