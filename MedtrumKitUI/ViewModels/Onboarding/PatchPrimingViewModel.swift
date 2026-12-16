@@ -157,6 +157,9 @@ class PatchPrimingViewModel: ObservableObject {
                     if let error = error {
                         self.logger.warning("Failed to connect to pump base: \(error.errorDescription ?? "EMPTY")")
                         self.isConnected = false
+                        if case .controlReleased = error {
+                            self.primingError = error.errorDescription ?? ""
+                        }
                         return
                     }
 

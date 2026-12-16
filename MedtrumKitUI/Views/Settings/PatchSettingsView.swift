@@ -230,7 +230,7 @@ struct PatchSettingsView: View {
                     ActivityIndicator()
                 }
             }
-            .disabled(viewModel.isUpdating || doDirtyCheck && !viewModel.isDirty)
+            .disabled(viewModel.isUpdating || doDirtyCheck && !viewModel.isDirty || viewModel.updatePatch && !viewModel.noActivePatch && viewModel.controlReleased)
             .buttonStyle(ActionButtonStyle())
             .padding([.bottom, .horizontal])
         }

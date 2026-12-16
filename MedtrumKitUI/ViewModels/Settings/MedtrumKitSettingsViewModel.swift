@@ -60,6 +60,9 @@ class MedtrumKitSettingsViewModel: PatchLifetimeFormatting, ObservableObject, Pu
     @Published var showingStopTempBasalConfirmation = false
     @Published var hasPreviousPatch = false
     @Published var isClearingAlert = false
+    /// Another controller holds the patch: nothing here reaches it
+    @Published var controlReleased = false
+    let controlReleasedText = MedtrumConnectError.controlReleased.errorDescription ?? ""
     @Published var uncertainDeliveries: [UncertainDeliveryNotice] = []
 
     public var pumpName: String {
@@ -419,6 +422,7 @@ extension MedtrumKitSettingsViewModel {
         }
 
         showPumpTimeSyncWarning = state.shouldShowTimeWarning()
+        controlReleased = state.isControlReleased
         patchState = state.pumpState
         showsActivatePatch = state.pumpState.isAwaitingActivation || state.isActivatedWithNoSession
         patchStateString = state.pumpState.description

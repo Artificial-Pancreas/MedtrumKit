@@ -29,6 +29,8 @@ class PatchSettingsViewModel: ObservableObject {
     @Published var is300u: Bool = false
     @Published var isUpdating = false
     @Published var noActivePatch = false
+    /// Another controller holds the patch: settings can't reach it, and are not changed here alone
+    @Published var controlReleased = false
     @Published var errorMessage: String = ""
 
     var allowedOptionsDaily: [Double] {
@@ -78,6 +80,11 @@ class PatchSettingsViewModel: ObservableObject {
             nextStep?()
             return
         }
+        // Written here only as they are sent: the patch would keep the old ones
+        guard !pumpManager.isControlReleased else {
+            errorMessage = MedtrumConnectError.controlReleased.errorDescription ?? ""
+            return
+        }
 
         AuthorizeBiometrics.authenticate { success in
             guard success else {
@@ -88,6 +95,10 @@ class PatchSettingsViewModel: ObservableObject {
             }
 
             DispatchQueue.main.async {
+                guard !pumpManager.isControlReleased else {
+                    self.errorMessage = MedtrumConnectError.controlReleased.errorDescription ?? ""
+                    return
+                }
                 self.updateState(pumpManager: pumpManager)
                 self.isUpdating = true
             }
@@ -175,6 +186,9 @@ extension PatchSettingsViewModel: PumpManagerStatusObserver {
     func updateState(_ state: MedtrumPumpState) {
         DispatchQueue.main.async {
             let noActivePatch = state.patchId.isEmpty
+            if self.controlReleased != state.isControlReleased {
+                self.controlReleased = state.isControlReleased
+            }
             let is300u = !state.pumpSN.isEmpty && state.pumpName.contains("300U")
 
             if self.noActivePatch != noActivePatch {

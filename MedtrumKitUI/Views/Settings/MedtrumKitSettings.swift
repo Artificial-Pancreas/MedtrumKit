@@ -179,7 +179,7 @@ struct MedtrumKitSettings: View {
                                 .frame(maxWidth: .infinity)
                         }
                         .buttonStyle(.bordered)
-                        .disabled(viewModel.isClearingAlert)
+                        .disabled(viewModel.isClearingAlert || viewModel.controlReleased)
 
                     }.padding(.vertical, 8)
                 }
@@ -209,7 +209,7 @@ struct MedtrumKitSettings: View {
                                 .frame(maxWidth: .infinity)
                         }
                         .buttonStyle(.bordered)
-                        .disabled(viewModel.isClearingAlert)
+                        .disabled(viewModel.isClearingAlert || viewModel.controlReleased)
                     }.padding(.vertical, 8)
                 }
 
@@ -219,6 +219,10 @@ struct MedtrumKitSettings: View {
             }
 
             Section {
+                if viewModel.controlReleased {
+                    Text(viewModel.controlReleasedText)
+                        .foregroundStyle(.secondary)
+                }
                 if viewModel.patchLifecycleState != .noPatch {
                     if viewModel.patchLifecycleState != .fault {
                         Button(action: {
@@ -238,7 +242,7 @@ struct MedtrumKitSettings: View {
                         }
                         .disabled(
                             viewModel.isUpdatingPumpState || viewModel.isUpdatingTempBasal || viewModel
-                                .isUpdatingSuspend || viewModel.isClearingAlert
+                                .isUpdatingSuspend || viewModel.isClearingAlert || viewModel.controlReleased
                         )
                         .actionSheet(isPresented: $viewModel.showingSuspendPicker) {
                             suspendSheet
@@ -258,7 +262,8 @@ struct MedtrumKitSettings: View {
                     }
                     .disabled(
                         viewModel.basalType != .tempBasal || viewModel.isUpdatingPumpState || viewModel
-                            .isUpdatingTempBasal || viewModel.isUpdatingSuspend || viewModel.isClearingAlert
+                            .isUpdatingTempBasal || viewModel.isUpdatingSuspend || viewModel.isClearingAlert ||
+                            viewModel.controlReleased
                     )
                     .actionSheet(isPresented: $viewModel.showingStopTempBasalConfirmation) {
                         stopTempBasalSheet
@@ -275,7 +280,7 @@ struct MedtrumKitSettings: View {
                     }
                     .disabled(
                         viewModel.isUpdatingPumpState || viewModel.isUpdatingTempBasal || viewModel
-                            .isUpdatingSuspend || viewModel.isClearingAlert
+                            .isUpdatingSuspend || viewModel.isClearingAlert || viewModel.controlReleased
                     )
 
                     if !viewModel.tempBasalManual, viewModel.patchLifecycleState != .fault {
@@ -288,6 +293,7 @@ struct MedtrumKitSettings: View {
                                     .foregroundStyle(.secondary)
                             }
                         }
+                        .disabled(viewModel.controlReleased)
                     }
 
                     if viewModel.showsActivatePatch {
@@ -316,6 +322,7 @@ struct MedtrumKitSettings: View {
                             }
                         }
                     }
+                    .disabled(viewModel.controlReleased)
 
                     Button(action: { viewModel.deactivatePatchAction() }) {
                         HStack {
@@ -544,7 +551,7 @@ struct MedtrumKitSettings: View {
                         }
                     }
                 }
-                .disabled(viewModel.isUpdatingPumpState || viewModel.patchLifecycleState == .noPatch)
+                .disabled(viewModel.isUpdatingPumpState || viewModel.patchLifecycleState == .noPatch || viewModel.controlReleased)
                 .foregroundColor(.accentColor)
                 .actionSheet(isPresented: $showingTimeSyncConfirmation) {
                     syncPumpTime
