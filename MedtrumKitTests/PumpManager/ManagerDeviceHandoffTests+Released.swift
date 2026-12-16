@@ -204,38 +204,4 @@ extension ManagerDeviceHandoffTests {
         XCTAssertEqual(pumpManager.state.basalDose.type, .tempBasal)
         XCTAssertEqual(reports(of: .tempBasal).count, 1)
     }
-
-    // MARK: The patch's session while released
-
-    /// Pinned, not decided: a forced deactivation while released ends the session here as ever - nothing sent, the
-    /// temp basal of ours left open at the release finalized from our estimate, a suspend reported - and stays released
-    func testAForcedDeactivationWhileReleasedEndsTheSessionHereAndStaysReleased() {
-        let state = activePatchState(patchId: Self.patchId, scheduledRate: 0.5, sequence: 20, reservoir: 150)
-        state.basalDose = runningTempBasal(rate: 1.2, startedAgo: 10 * Self.minute, duration: 30 * Self.minute)
-        state.basalState = .tempBasal
-        makeManager(state)
-        XCTAssertNil(releaseRefusal())
-        pumpManager.releaseControl()
-        XCTAssertTrue(pumpManager.isControlReleased)
-
-        pumpManager.forceDeactivatePatch()
-        settle()
-
-        assertNothingWentToThePatch()
-        XCTAssertEqual(link.disconnects, [true])
-        XCTAssertTrue(pumpManager.isControlReleased)
-        XCTAssertTrue(pumpManager.state.patchSessionEnded)
-        XCTAssertNil(pumpManager.state.releasedAtSequence, "another patch's records from here on")
-        XCTAssertNotNil(pumpManager.state.releasedAt)
-        let tempBasal = reports(of: .tempBasal).last
-        XCTAssertEqual(tempBasal?.isMutable, false, "finalized from our estimate")
-        XCTAssertEqual(reports(of: .suspend).count, 1)
-
-        // Taken back: no patch to take - not ready - and a new one can be set up from here
-        pumpManager.takeControl()
-        settle()
-        XCTAssertFalse(pumpManager.isControlReleased)
-        XCTAssertEqual(delegate.controlReadies, 0)
-        XCTAssertEqual(link.connects, 0)
-    }
 }

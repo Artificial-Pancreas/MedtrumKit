@@ -269,6 +269,15 @@ public extension MedtrumPumpManager {
     func forceDeactivatePatch() {
         log.info("Force deactivating patch...")
         endPatchSession(deliveryStoppedAt: Date.now, statusIsCurrent: false, forced: true)
+        // Forced out here while another controller held it: the loan ends with its patch - the next one is set up here
+        endLoanWithItsPatch()
+    }
+
+    /// Another controller holding the patch reports it gone, or another patch in its place (`syncDeviceState`): the
+    /// session ends here, nothing sent, the link left as the release left it - control stays released
+    internal func endPatchSessionReportedElsewhere() {
+        log.info("Another controller reports the patch gone: ending its session here")
+        endPatchSession(deliveryStoppedAt: now(), statusIsCurrent: false, disconnect: false)
     }
 
     func handleBaseReset(deliveryStoppedAt: Date) {
@@ -402,6 +411,21 @@ public extension MedtrumPumpManager {
         return events
     }
 
+    /// Where the running temp basal ends as the session ends, delivery stopped at `stoppedAt`: there - unless another
+    /// controller held the patch since it was left running, released or taken back with no status since: then where control
+    /// was released (owner decision). Its records, which say where it ended, are out of reach. Under `doseReportLock`.
+    private func tempBasalEndAtSessionEnd(deliveryStoppedAt stoppedAt: Date) -> Date {
+        let dose = state.basalDose
+        guard dose.type == .tempBasal, let releasedAt = state.releasedAt, dose.startDate < releasedAt,
+              state.isControlReleased || state.takeUpPending
+        else {
+            return stoppedAt
+        }
+        let endedAt = max(Self.earliestAfter(dose), min(releasedAt, stoppedAt))
+        log.info("Temp basal of \(dose.startDate) left running at the release ends at \(endedAt), where control was released")
+        return endedAt
+    }
+
     private func endPatchSession(deliveryStoppedAt: Date, statusIsCurrent: Bool, forced: Bool = false, disconnect: Bool = true) {
         doseReportLock.lock()
         defer { doseReportLock.unlock() }
@@ -413,7 +437,7 @@ public extension MedtrumPumpManager {
 
         releaseHeldForTheSessionEnd()
 
-        var events = finalizedTempBasal(endedAt: stoppedAt)
+        var events = finalizedTempBasal(endedAt: tempBasalEndAtSessionEnd(deliveryStoppedAt: stoppedAt))
         events.append(contentsOf: finalizeInterruptedBolus(countsInFull: forced))
         retractBolusStallAlerts(because: "the patch session ended")
         events.append(contentsOf: finalizeAllAwaitingDoses(because: "the patch session ended"))

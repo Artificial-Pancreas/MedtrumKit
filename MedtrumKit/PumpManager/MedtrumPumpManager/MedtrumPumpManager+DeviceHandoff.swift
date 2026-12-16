@@ -158,6 +158,7 @@ public extension MedtrumPumpManager {
     func takeControl() {
         let tookBack = controlLock.withLock {
             doseReportLock.withLock { () -> Bool in
+                state.otherControllerDetectedAt = nil
                 guard state.isControlReleased else {
                     return false
                 }
@@ -236,6 +237,30 @@ public extension MedtrumPumpManager {
         return nil
     }
 
+    /// The patch was forced out here while released, or with no status since the take: the loan is over, as if never
+    /// released - the next patch is set up and driven here. The host is not told of readiness: there is no patch to drive.
+    internal func endLoanWithItsPatch() {
+        let ended = controlLock.withLock {
+            doseReportLock.withLock { () -> Bool in
+                guard state.isControlReleased || state.takeUpPending || state.releasedAt != nil else {
+                    return false
+                }
+                state.isControlReleased = false
+                state.releasedAt = nil
+                state.controlTakenAt = nil
+                state.takeUpPending = false
+                state.loanTempBasalStart = nil
+                return true
+            }
+        }
+        guard ended else {
+            return
+        }
+        awaitsControlReady.value = false
+        log.info("The loan of the patch ended with it")
+        notifyStateDidChange()
+    }
+
     /// The link is up and the patch answered: the host is told once per take
     internal func controlBecameReady() {
         var awaited = false
@@ -249,6 +274,87 @@ public extension MedtrumPumpManager {
         log.info("Control of the patch is ready")
         pumpDelegate.notify { delegate in
             await delegate?.deviceManagerControlDidBecomeReady(self)
+        }
+    }
+}
+
+// MARK: - The patch while another controller holds it
+
+extension MedtrumPumpManager: ExclusiveDeviceControl {
+    /// What a state report carries: the facts of the patch - which one, its state, what it holds - nothing booked
+    static let reportedStateKeys: Set<String> = [
+        "patchId", "pumpState", "patchSessionEnded", "reservoir", "reservoirReadAt", "battery", "patchActivatedAt"
+    ]
+
+    /// Never set: nothing the patch tells on reaching it shows another controller used it since. Its records and statuses
+    /// look the same for a temp basal or a bolus the other controller set as for one of ours whose answer was lost, or
+    /// set in a run killed before the host saved it - and those are told of as ever (uncertain delivery, a bolus not
+    /// counted). Saved; a take clears it.
+    public var otherControllerDetectedAt: Date? {
+        state.otherControllerDetectedAt
+    }
+
+    /// A patch session runs: none between patches, nor after one ended - forced out, or reported gone by the controller
+    /// that holds it (`syncDeviceState`)
+    public var hasDevice: Bool {
+        doseReportLock.withLock { !state.patchSessionEnded && !state.patchId.isEmpty }
+    }
+
+    public func exportStateReport() -> DeviceStateReport {
+        let (raw, asOf) = doseReportLock.withLock { (state.rawValue, state.reservoirReadAt ?? state.lastSync) }
+        return DeviceStateReport(
+            managerIdentifier: pluginIdentifier,
+            asOf: asOf,
+            state: raw.filter { Self.reportedStateKeys.contains($0.key) }
+        )
+    }
+
+    /// Only while released, and only facts: the same patch's reservoir - newer than ours - battery and state, set as a
+    /// status would but with no alert: the other controller raised them. No patch, or another patch, in the report: the
+    /// session ends here as for a forced deactivation, nothing sent, the temp basal of ours left running ended where control
+    /// was released (owner decision) - control stays released.
+    public func syncDeviceState(from report: DeviceStateReport) async {
+        guard report.managerIdentifier == pluginIdentifier else {
+            log.warning("State report of \(report.managerIdentifier), not ours: ignored")
+            return
+        }
+        let reported = report.state
+        let reportedPatch = reported["patchId"] as? Data ?? Data()
+        let reportsPatch = !reportedPatch.isEmpty && !(reported["patchSessionEnded"] as? Bool ?? false)
+
+        let endsSession = doseReportLock.withLock { () -> Bool in
+            guard state.isControlReleased else {
+                log.warning("State report while control is not released: ignored")
+                return false
+            }
+            guard !state.patchSessionEnded, !state.patchId.isEmpty else {
+                return false
+            }
+            guard reportsPatch, reportedPatch == state.patchId else {
+                return true
+            }
+            if let reservoir = (reported["reservoir"] as? NSNumber)?.doubleValue, let readAt = reported["reservoirReadAt"] as? Date,
+               readAt > state.reservoirReadAt ?? .distantPast
+            {
+                state.noteReservoir(reservoir, at: readAt, patchActivated: true)
+            }
+            if let battery = (reported["battery"] as? NSNumber)?.doubleValue {
+                state.battery = battery
+            }
+            if let raw = (reported["pumpState"] as? NSNumber)?.uint8Value, let patchState = PatchState(rawValue: raw) {
+                state.pumpState = patchState
+                if !patchState.isDelivering {
+                    state.lastShownNotDeliveringAt = report.asOf
+                }
+            }
+            return false
+        }
+
+        if endsSession {
+            log.info("State report names \(reportsPatch ? "another patch" : "no patch"): the patch of this session is gone")
+            endPatchSessionReportedElsewhere()
+        } else {
+            notifyStateDidChange()
         }
     }
 }
