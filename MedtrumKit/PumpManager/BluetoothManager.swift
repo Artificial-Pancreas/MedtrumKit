@@ -8,6 +8,10 @@ protocol MedtrumLink: AnyObject {
     func write(_ packet: any MedtrumBasePacketProtocol, timeout: TimeInterval?) -> MedtrumWriteResult<Any>
 
     func disconnect(force: Bool)
+
+    /// Drops the link for another controller, keeping the base's identifier for the take - see
+    /// `MedtrumPumpManager.releaseControl`. Nothing reconnects while control is released.
+    func disconnectForRelease()
 }
 
 extension MedtrumLink {
@@ -59,8 +63,22 @@ class BluetoothManager: NSObject, CBCentralManagerDelegate, MedtrumLink {
 
     private let identifierAtLaunch: UUID?
 
-    init(knownPeripheralIdentifier: UUID?, restoresState: Bool = true) {
+    /// Whether control of the patch was released to another controller when the central was created - what `mayConnect`
+    /// goes by until `pumpManager` is attached, as restoration runs before then (see `identifierAtLaunch`)
+    private let releasedAtLaunch: Bool
+
+    /// Not while control of the patch is released to another controller: no connect, no reconnect, and a connection or a
+    /// restored peripheral is dropped. Read on `managerQueue`.
+    private var mayConnect: Bool {
+        guard let pumpManager else {
+            return !releasedAtLaunch
+        }
+        return !pumpManager.state.isControlReleased
+    }
+
+    init(knownPeripheralIdentifier: UUID?, restoresState: Bool = true, released: Bool = false) {
         identifierAtLaunch = knownPeripheralIdentifier
+        releasedAtLaunch = released
 
         super.init()
 
@@ -167,6 +185,11 @@ class BluetoothManager: NSObject, CBCentralManagerDelegate, MedtrumLink {
     }
 
     private func scheduleReconnect() {
+        guard mayConnect else {
+            logger.info("Not scheduling a reconnect: control of the patch is released")
+            return
+        }
+
         guard peripheral != nil || pumpManager?.state.peripheralIdentifier != nil else {
             return
         }
@@ -218,6 +241,12 @@ class BluetoothManager: NSObject, CBCentralManagerDelegate, MedtrumLink {
         _ completion: @escaping (MedtrumConnectError?) -> Void,
         patience: ConnectAttempt.Patience = .bounded
     ) {
+        guard mayConnect else {
+            logger.info("Not connecting: control of the patch is released to another controller")
+            report(.controlReleased, to: completion)
+            return
+        }
+
         if let inFlight = attempt {
             logger.debug("EnsureConnected is already running, waiting on it")
             inFlight.addCompletion(completion, patience: patience)
@@ -382,6 +411,17 @@ class BluetoothManager: NSObject, CBCentralManagerDelegate, MedtrumLink {
         }
     }
 
+    /// The release has set its flag before this runs: the attempt it fails schedules no reconnect (`mayConnect`)
+    func disconnectForRelease() {
+        managerQueue.async {
+            self.forcedDisconnect = true
+            if let peripheral = self.peripheral, peripheral.state != .disconnected {
+                self.manager.cancelPeripheralConnection(peripheral)
+            }
+            self.clearPeripheralOnQueue(forgetIdentifier: false)
+        }
+    }
+
     private func disconnectOnQueue(force: Bool) {
         if force {
             forcedDisconnect = true
@@ -475,6 +515,11 @@ extension BluetoothManager {
 
         reconnectAttempts = 0
 
+        guard mayConnect else {
+            logger.info("Powered on with control of the patch released: not reconnecting")
+            return
+        }
+
         guard attempt == nil else {
             logger.info("Powered on while a connect attempt is in flight, leaving it be")
             return
@@ -549,8 +594,8 @@ extension BluetoothManager {
     func centralManager(_ central: CBCentralManager, didConnect peripheral: CBPeripheral) {
         logger.info("Connected to pump: \(peripheral.name ?? "<NO_NAME>")!")
 
-        if forcedDisconnect {
-            logger.info("Dropping a connection that landed after a forced disconnect")
+        if forcedDisconnect || !mayConnect {
+            logger.info("Dropping a connection that landed after a forced disconnect or a release")
             central.cancelPeripheralConnection(peripheral)
             return
         }
@@ -613,6 +658,12 @@ extension BluetoothManager {
         let peripherals = dict[CBCentralManagerRestoredStatePeripheralsKey] as? [CBPeripheral] ?? []
         guard !peripherals.isEmpty else {
             logger.warning("No restored peripherals!")
+            return
+        }
+
+        guard mayConnect else {
+            logger.info("Dropping restored peripherals: control of the patch is released")
+            peripherals.forEach { centralManager.cancelPeripheralConnection($0) }
             return
         }
 

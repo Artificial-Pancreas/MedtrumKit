@@ -40,6 +40,13 @@ public extension MedtrumPumpManager {
     internal static let stateHandOverTimeout: TimeInterval = 3
 
     internal func ensureConnectedAndActive(isCommand: Bool = true, _ completion: @escaping (MedtrumConnectError?) -> Void) {
+        // Released to another controller: nothing goes to the patch, nor is it connected to - see `releaseControl`
+        guard !state.isControlReleased else {
+            log.warning("Control of the patch is released to another controller, failing immediately")
+            completion(.controlReleased)
+            return
+        }
+
         guard !state.pumpState.isSetup else {
             log.warning("No active patch, failing immediately")
             completion(.noActivePatch)
@@ -84,7 +91,8 @@ public extension MedtrumPumpManager {
                     }
                     completion(error)
                 }) else {
-                    completion(.failedToConnectToDevice)
+                    // Or released while it waited for the lock (`lockCommandLock`)
+                    completion(self.state.isControlReleased ? .controlReleased : .failedToConnectToDevice)
                     return
                 }
             }
@@ -107,6 +115,13 @@ public extension MedtrumPumpManager {
             log.error("Another operation has held the patch for \(Int(Self.commandActivityTimeout / 60)) min, giving up")
             return false
         }
+        // Released - the release sets it holding this lock: nothing more goes to the patch, whatever passed its checks
+        // before
+        guard !state.isControlReleased else {
+            commandLock.unlock()
+            log.warning("Control of the patch is released to another controller: the operation does not go out")
+            return false
+        }
         return true
     }
 
@@ -116,6 +131,10 @@ public extension MedtrumPumpManager {
         }
         defer { commandLock.unlock() }
 
+        // Released: nothing more goes to the patch - see `lockCommandLock`
+        guard !state.isControlReleased else {
+            return nil
+        }
         return body()
     }
 

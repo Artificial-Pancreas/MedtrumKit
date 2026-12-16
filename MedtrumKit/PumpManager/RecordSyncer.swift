@@ -134,6 +134,12 @@ enum RecordSyncer {
             return
         }
 
+        // Released to another controller: none read - nor, for want of them, any dose finalized
+        guard !state.isControlReleased else {
+            logger.debug("Control of the patch is released, not reading records (\(trigger.rawValue))")
+            return
+        }
+
         let began: Begin = trigger == .beforeStop ? (beginWaiting(trigger, timeout: beforeStopWait) ? .began : .running) : begin(trigger)
         switch began {
         case .began:

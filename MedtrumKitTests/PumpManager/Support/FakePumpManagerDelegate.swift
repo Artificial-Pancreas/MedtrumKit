@@ -69,6 +69,7 @@ final class FakePumpManagerDelegate {
     private var recordedLogEntries: [LogEntry] = []
     private var recordedCalls: [Call] = []
     private var recordedHeartbeats = 0
+    private var recordedControlReadies = 0
     private var afterSaving: ((PumpManager.RawStateValue) -> Void)?
 
     // MARK: Steering
@@ -346,6 +347,15 @@ final class FakePumpManagerDelegate {
 
     func pumpManagerMustProvideBLEHeartbeat(_: PumpManager) async -> Bool {
         false
+    }
+
+    func deviceManagerControlDidBecomeReady(_: DeviceManager) async {
+        lock.withLock { recordedControlReadies += 1 }
+    }
+
+    /// How often the manager said its control of the patch is ready
+    var controlReadies: Int {
+        lock.withLock { recordedControlReadies }
     }
 
     func pumpManagerWantsDeletion(_: PumpManager) async {}

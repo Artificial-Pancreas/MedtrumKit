@@ -52,6 +52,8 @@ final class FakeMedtrumLink: MedtrumLink {
     private var requestedWrites: [UInt8] = []
     private var unscripted: [UInt8] = []
     private var disconnectRequests: [Bool] = []
+    private var releaseDisconnectRequests = 0
+    private var releaseDisconnectWork: (() -> Void)?
     private var connectRequests = 0
     private var nextConnectError: MedtrumConnectError?
     private var timeoutWait: ((TimeInterval) -> Void)?
@@ -139,6 +141,17 @@ final class FakeMedtrumLink: MedtrumLink {
 
     var disconnects: [Bool] {
         lock.withLock { disconnectRequests }
+    }
+
+    /// How often the link was dropped for a release
+    var releaseDisconnects: Int {
+        lock.withLock { releaseDisconnectRequests }
+    }
+
+    /// Runs as the link is dropped for a release - for what the host had by then
+    var onReleaseDisconnect: (() -> Void)? {
+        get { lock.withLock { releaseDisconnectWork } }
+        set { lock.withLock { releaseDisconnectWork = newValue } }
     }
 
     // MARK: Statuses from the patch
@@ -266,6 +279,14 @@ final class FakeMedtrumLink: MedtrumLink {
         lock.withLock {
             disconnectRequests.append(force)
         }
+    }
+
+    func disconnectForRelease() {
+        let work = lock.withLock { () -> (() -> Void)? in
+            releaseDisconnectRequests += 1
+            return releaseDisconnectWork
+        }
+        work?()
     }
 
     // MARK: Decoding

@@ -52,6 +52,9 @@ extension MedtrumPumpManager {
         guard currentHistoryPatch != nil else {
             return RecordHistoryFill(read: [], notKept: [], stop: .noSession)
         }
+        guard !state.isControlReleased else {
+            return RecordHistoryFill(read: [], notKept: [], stop: .linkLost(MedtrumConnectError.controlReleased.localizedDescription))
+        }
         return await withCheckedContinuation { continuation in
             link.ensureConnected { error in
                 if let error {

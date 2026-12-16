@@ -5,6 +5,13 @@ public extension MedtrumPumpManager {
         reportBolusFromLastRun()
         resendUnacknowledgedFinalsIfDue()
 
+        // Released to another controller: nothing to sync - nor, for want of the patch's records, anything to finalize
+        guard !state.isControlReleased else {
+            log.info("Skipping status update -> control of the patch is released")
+            completion?(nil)
+            return
+        }
+
         let age = Date.now.timeIntervalSince(state.lastSync)
 
         guard let activatedAt = state.patchActivatedAt else {
@@ -46,6 +53,12 @@ public extension MedtrumPumpManager {
 
     func syncPumpData(completion: ((Date?) -> Void)?) {
         log.info("Sync pump data")
+
+        guard !state.isControlReleased else {
+            log.info("Not syncing: control of the patch is released")
+            completion?(nil)
+            return
+        }
 
         #if targetEnvironment(simulator)
             pumpDelegate.notify { delegate in
@@ -121,6 +134,10 @@ public extension MedtrumPumpManager {
     }
 
     internal func heartbeatSync() -> HeartbeatSync? {
+        guard !state.isControlReleased else {
+            return nil
+        }
+
         if let ending = pendingTempBasalEnd {
             guard ending.awaitsRecord, state.bolusState == .noBolus else {
                 log.debug("Skipping sync, the records of the temp basal of \(ending.dose.startDate) are being read")

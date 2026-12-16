@@ -588,6 +588,11 @@ enum StateSyncer {
     }
 
     public static func syncTime(pumpManager: MedtrumPumpManager) {
+        guard !pumpManager.state.isControlReleased else {
+            logger.warning("Not syncing the patch time: control of the patch is released")
+            return
+        }
+
         let timeData = pumpManager.link.write(SetTimePacket(date: Date.now))
         switch timeData {
         case let .failure(error: error):

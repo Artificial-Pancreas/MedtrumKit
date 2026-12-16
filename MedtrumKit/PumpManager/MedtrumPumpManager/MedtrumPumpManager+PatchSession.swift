@@ -4,6 +4,12 @@ public extension MedtrumPumpManager {
     func primePatch(_ completion: @escaping (MedtrumPrimePatchResult) -> Void) {
         log.info("Start priming patch...")
 
+        guard !state.isControlReleased else {
+            log.warning("Control of the patch is released to another controller: not priming")
+            completion(.failure(error: .connectionFailure(reason: MedtrumConnectError.controlReleased.localizedDescription)))
+            return
+        }
+
         if state.pumpSN.isEmpty {
             log.warning("No pump base known yet...")
             completion(.failure(error: .noKnownPumpBase))
@@ -74,6 +80,12 @@ public extension MedtrumPumpManager {
 
     func activatePatch(_ completion: @escaping (MedtrumActivatePatchResult) -> Void) {
         log.info("Activate patch pump...")
+
+        guard !state.isControlReleased else {
+            log.warning("Control of the patch is released to another controller: not activating")
+            completion(.failure(error: .connectionFailure(reason: MedtrumConnectError.controlReleased.localizedDescription)))
+            return
+        }
 
         link.ensureConnected { error in
             if let error = error {
@@ -191,6 +203,12 @@ public extension MedtrumPumpManager {
 
     func deactivatePatch(_ completion: @escaping (MedtrumDeactivatePatchResult) -> Void) {
         log.info("Deactivate patch pump...")
+
+        guard !state.isControlReleased else {
+            log.warning("Control of the patch is released to another controller: not deactivating")
+            completion(.failure(error: .connectionFailure))
+            return
+        }
 
         let hadActivePatch = !state.pumpState.isSetup
         let sessionEndedWhileConnecting = { hadActivePatch && self.state.pumpState.isSetup }

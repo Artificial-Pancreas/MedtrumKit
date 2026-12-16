@@ -80,3 +80,167 @@ extension MedtrumPumpManager: PluginConfigurationSharing {
         handle(in: localState, forPumpSN: configuration.state["pumpSN"] as? Data ?? Data()) == nil
     }
 }
+
+// MARK: - Release and take
+
+public extension MedtrumPumpManager {
+    /// Persisted: a relaunch stays released
+    var isControlReleased: Bool {
+        state.isControlReleased
+    }
+
+    /// Not released, and the link is up. A link that is not the Bluetooth manager - a test's - is taken as up.
+    var isControlReady: Bool {
+        guard !state.isControlReleased else {
+            return false
+        }
+        return bluetooth?.isConnected ?? true
+    }
+
+    /// Releases the patch to another controller: from here on nothing connects to it and nothing is sent to it - every
+    /// command fails with `MedtrumConnectError.controlReleased`, writing nothing - and no status is taken, until
+    /// `takeControl`. Saved before the link drops (`stateHandOverTimeout` at most), so a relaunch stays released.
+    ///
+    /// Refused while anything is under way on the patch or waits on it that this controller alone can follow to its end
+    /// (`releaseRefusal`): logged, nothing changed - the host reads `isControlReleased` to know. A temp basal of ours
+    /// running is no reason: it stays the running basal dose, open, its end to be read from the patch's records after the
+    /// take. Nothing of the doses or the records' bookkeeping changes. Not from a delegate call: the hand-over would wait
+    /// on it.
+    func releaseControl() {
+        controlLock.lock()
+        defer { controlLock.unlock() }
+
+        guard !state.isControlReleased else {
+            log.info("Control of the patch is released already")
+            return
+        }
+        // Not waited for: an operation holding the patch is reason enough to refuse
+        guard commandLock.try() else {
+            log.warning("Release refused: another operation holds the patch")
+            return
+        }
+        let refusal = doseReportLock.withLock { () -> String? in
+            if let refusal = releaseRefusal() {
+                return refusal
+            }
+            state.isControlReleased = true
+            state.releasedAt = now()
+            state.releasedAtSequence = state.currentSequenceNumber
+            state.controlTakenAt = nil
+            state.controlTakenAtSequence = nil
+            state.takeUpPending = false
+            return nil
+        }
+        commandLock.unlock()
+        if let refusal {
+            log.warning("Release refused: \(refusal)")
+            return
+        }
+
+        awaitsControlReady.value = false
+        let running = state.basalDose
+        log.info(
+            "Control of the patch released at record \(state.releasedAtSequence.map { "#\($0)" } ?? "-"), the running basal " +
+                "\(running.type.rawValue) of \(running.startDate)\(running.type == .tempBasal ? ", left open" : "")"
+        )
+        notifyStateDidChange()
+        if !handOverState(until: .now() + Self.stateHandOverTimeout) {
+            log.warning("The host did not take the released state within \(Int(Self.stateHandOverTimeout)) s, dropping the link anyway")
+        }
+        link?.disconnectForRelease()
+    }
+
+    /// Takes the patch back - or up, adopted - through the normal connect path, which keeps reconnecting as ever until it
+    /// is reached. Readiness follows as `deviceManagerControlDidBecomeReady`, once: at the first status, or the connect,
+    /// whichever comes first. Nothing of the doses or the records' bookkeeping changes; the first status naming the newest
+    /// record ends the window (`MedtrumPumpState.takeUpPending`).
+    func takeControl() {
+        let tookBack = controlLock.withLock {
+            doseReportLock.withLock { () -> Bool in
+                guard state.isControlReleased else {
+                    return false
+                }
+                state.isControlReleased = false
+                state.controlTakenAt = now()
+                state.controlTakenAtSequence = nil
+                state.takeUpPending = true
+                return true
+            }
+        }
+        if tookBack {
+            log.info("Taking control of the patch back")
+            notifyStateDidChange()
+        }
+
+        awaitsControlReady.value = true
+        ensureConnectedAndActive(isCommand: false) { error in
+            if let error {
+                self.log.warning("Take: not connected yet - \(error.localizedDescription)")
+                return
+            }
+            self.controlBecameReady()
+        }
+    }
+
+    /// Why the patch cannot be released now - nil if it can: something under way on it, or waiting on it, that only this
+    /// controller can follow to its end - a command or a read, a dose being sent, running, unconfirmed or waiting on its
+    /// record, a temp basal's end to be read, doses held back, a delivery not settled. Holding `commandLock` and
+    /// `doseReportLock`.
+    internal func releaseRefusal() -> String? {
+        if state.patchSessionEnded || state.pumpState.isSetup {
+            return "no patch session runs"
+        }
+        if isCommandActive || isDeactivatingPatch {
+            return "a command is in flight"
+        }
+        if isLoopWaiting {
+            return "an operation waits for the link"
+        }
+        if RecordSyncer.isRunning {
+            return "records are being read"
+        }
+        if state.pendingBolus != nil || earlyBolusCompletion != nil {
+            return "a bolus is being sent"
+        }
+        if state.bolusDose != nil || state.bolusState != .noBolus || bolusFromLastRun != nil {
+            return "a bolus runs, or is not settled"
+        }
+        if state.pendingTempBasal != nil || tempBasalCancelInFlight != nil {
+            return "a temp basal is being sent or cancelled"
+        }
+        if state.unconfirmedTempBasal != nil || state.deliveryIsUncertain {
+            return "a delivery is unconfirmed"
+        }
+        if pendingTempBasalEndStorage != nil || tempBasalEndAwaitingBolus != nil || openTempBasalEndReadAwaitsBolus ||
+            tempBasalEndFromLastRun != nil
+        {
+            return "a temp basal's end waits for its records"
+        }
+        if state.awaitingRecord.contains(where: { !$0.isFinalized }) {
+            return "a dose waits for its record"
+        }
+        if !state.heldBasalDoses.isEmpty || !heldForUnconfirmedRead.isEmpty || !heldInFlight.isEmpty {
+            return "doses are held back"
+        }
+        if state.uncertainDeliveries.contains(where: { !$0.isSettled }) {
+            return "an uncertain delivery is not settled"
+        }
+        return nil
+    }
+
+    /// The link is up and the patch answered: the host is told once per take
+    internal func controlBecameReady() {
+        var awaited = false
+        awaitsControlReady.mutate { waiting in
+            awaited = waiting
+            waiting = false
+        }
+        guard awaited, !state.isControlReleased else {
+            return
+        }
+        log.info("Control of the patch is ready")
+        pumpDelegate.notify { delegate in
+            await delegate?.deviceManagerControlDidBecomeReady(self)
+        }
+    }
+}

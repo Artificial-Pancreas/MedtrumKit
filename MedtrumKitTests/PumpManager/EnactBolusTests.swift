@@ -30,6 +30,10 @@ private final class HeldConnectLink: MedtrumLink {
     func disconnect(force: Bool) {
         link.disconnect(force: force)
     }
+
+    func disconnectForRelease() {
+        link.disconnectForRelease()
+    }
 }
 
 final class EnactBolusTests: MedtrumManagerTestCase {

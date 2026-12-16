@@ -90,6 +90,11 @@ public class MedtrumPumpManager: DeviceManager {
 
     let commandLock = NSRecursiveLock()
 
+    /// One release or take at a time: a take waits for a release under way to hand the state over and drop the link
+    let controlLock = NSLock()
+    /// A take waits for the patch to answer - told to the host once, as `deviceManagerControlDidBecomeReady`
+    let awaitsControlReady = Locked(false)
+
     var now: () -> Date = { Date.now } {
         didSet {
             state.wallClock = now
@@ -145,7 +150,7 @@ public class MedtrumPumpManager: DeviceManager {
         state.doseLock = doseReportLock
         oldState = MedtrumPumpState(rawValue: state.rawValue)
         recordHistory = PatchRecordHistory()
-        link = BluetoothManager(knownPeripheralIdentifier: state.peripheralIdentifier)
+        link = BluetoothManager(knownPeripheralIdentifier: state.peripheralIdentifier, released: state.isControlReleased)
         refreshLogDeviceIdentifier()
 
         // watchOS: no lifecycle observer yet - the record history is not committed as the app goes to the background
@@ -342,6 +347,12 @@ public class MedtrumPumpManager: DeviceManager {
     }
 
     func handleStatus(_ syncResponse: SynchronizePacketResponse, duringReconnect: Bool, fullSync: Bool) {
+        // From a link up as control was released, which drops it: nothing of it is taken - see `releaseControl`
+        guard !state.isControlReleased else {
+            log.info("Control of the patch is released: status dropped")
+            return
+        }
+
         reportBolusFromLastRun()
 
         StateSyncer.sync(
@@ -351,6 +362,11 @@ public class MedtrumPumpManager: DeviceManager {
             duringReconnect: duringReconnect,
             fullSync: fullSync
         )
+
+        // The patch answered a take
+        if awaitsControlReady.value {
+            controlBecameReady()
+        }
 
         issueHeartbeatIfNeeded()
     }

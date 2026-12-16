@@ -20,6 +20,9 @@ public enum MedtrumConnectError: LocalizedError {
     /// A command refused: no patch session runs - none activated, or the last one ended - see
     /// `MedtrumPumpManager.ensureConnectedAndActive`
     case noActivePatch
+    /// Refused: control of the patch is released to another controller - see `MedtrumPumpManager.releaseControl`.
+    /// Nothing was sent, nor connected to.
+    case controlReleased
 
     public var errorDescription: String? {
         switch self {
@@ -62,13 +65,18 @@ public enum MedtrumConnectError: LocalizedError {
             )
         case .noActivePatch:
             return String(localized: "No patch is active. Activate a patch first.", comment: "MedtrumError no patch session runs")
+        case .controlReleased:
+            return String(localized: "Another device controls the patch", comment: "MedtrumError patch controlled elsewhere")
         }
     }
 
     var pumpManagerError: PumpManagerError {
-        if case .noActivePatch = self {
+        switch self {
+        case .controlReleased,
+             .noActivePatch:
             return .deviceState(self)
+        default:
+            return .communication(self)
         }
-        return .communication(self)
     }
 }
