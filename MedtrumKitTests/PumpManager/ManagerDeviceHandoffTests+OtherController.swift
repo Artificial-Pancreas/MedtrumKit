@@ -42,18 +42,6 @@ extension ManagerDeviceHandoffTests {
         return "200801" + basalFields + storage.hexEncodedString()
     }
 
-    /// `otherControllerDetected`, as is or as the patch's state a dosing command fails with
-    func isOtherControllerDetected(_ error: Error?) -> Bool {
-        var error = error
-        if case let .deviceState(inner)? = error as? PumpManagerError {
-            error = inner.map { $0 as Error }
-        }
-        guard case .otherControllerDetected? = error as? MedtrumConnectError else {
-            return false
-        }
-        return true
-    }
-
     func commandScheduleWrite() -> Error? {
         let outcome: Result<BasalRateSchedule, Error>? = completion(of: "syncBasalRateSchedule") { done in
             self.pumpManager.syncBasalRateSchedule(items: [RepeatingScheduleValue(startTime: 0, value: 0.6)], completion: done)
@@ -346,5 +334,19 @@ extension ManagerDeviceHandoffTests {
         XCTAssertEqual(delegate.savedState?["controlReleased"] as? Bool, true)
         XCTAssertNil(delegate.savedState?["otherControllerDetectedAt"])
         XCTAssertNil(delegate.savedState?["unlinkedSpans"])
+    }
+}
+
+extension MedtrumManagerTestCase {
+    /// `otherControllerDetected`, as is or as the patch's state a dosing command fails with
+    func isOtherControllerDetected(_ error: Error?) -> Bool {
+        var error = error
+        if case let .deviceState(inner)? = error as? PumpManagerError {
+            error = inner.map { $0 as Error }
+        }
+        guard case .otherControllerDetected? = error as? MedtrumConnectError else {
+            return false
+        }
+        return true
     }
 }

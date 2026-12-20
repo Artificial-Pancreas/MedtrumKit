@@ -12,8 +12,8 @@ import LoopKit
 // (`checkRecordForOtherController`). The records of the loan (`MedtrumPumpState.isInLoanWindow`) and those up to the
 // take are the other controller's by right, never looked at.
 //
-// Found, this controller sends the patch no command until the host takes control again or releases it
-// (`otherControllerFound`); statuses and records are read as ever, and the link kept, so the host sees what the patch did.
+// Found, this controller sends the patch no command until the host takes control again or releases it, or the patch's
+// session ends (`otherControllerFound`, `forgetOtherControllerOfOldPatch`); statuses and records are read as ever, and the link kept, so the host sees what the patch did.
 //
 // Unseen: a cancel, a suspend or a resume - they start no temp basal or bolus; a dose started within
 // `otherControllerStartSlack` of the last contact, or `otherControllerEndSlack` before the next link's first status; a temp
@@ -169,6 +169,23 @@ extension MedtrumPumpManager {
     private func isPatchHalfHour(_ time: Date) -> Bool {
         let utcOffset = state.patchUTCOffset ?? TimeInterval(TimeZone.current.secondsFromGMT())
         return (time.timeIntervalSince1970 + utcOffset).truncatingRemainder(dividingBy: .minutes(30)) == 0
+    }
+
+    /// The patch session ends, or a new one starts: what was found or kept to look for another controller is the old
+    /// patch's - cleared, so the next patch takes commands. As a session starts, not released, the hand-off of the patch
+    /// before goes too (`releasedAt`, `controlTakenAt`): the new patch was not handed off. Under `doseReportLock`.
+    internal func forgetOtherControllerOfOldPatch(sessionStarts: Bool) {
+        if state.otherControllerDetectedAt != nil {
+            log.info("Another controller found on the patch before: cleared with it, commands go to the next patch")
+        }
+        state.otherControllerDetectedAt = nil
+        state.lastContactAt = nil
+        state.unlinkedSpans = []
+        guard sessionStarts, !state.isControlReleased else {
+            return
+        }
+        state.releasedAt = nil
+        state.controlTakenAt = nil
     }
 
     /// Keeps `span`, dropping those past `unlinkedSpanRetention` and the oldest beyond `unlinkedSpansKept`. Under

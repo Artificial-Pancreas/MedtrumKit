@@ -303,7 +303,7 @@ extension MedtrumPumpManager: ExclusiveDeviceControl {
 
     /// When a temp basal or a bolus was found that another controller started while this one held the patch, not its
     /// link - see `MedtrumPumpManager+OtherController.swift`. While set, no command goes to the patch; statuses and
-    /// records are read as ever, the link kept. Saved; a take or a release clears it.
+    /// records are read as ever, the link kept. Saved; a take, a release or the end of the patch's session clears it.
     public var otherControllerDetectedAt: Date? {
         state.otherControllerDetectedAt
     }

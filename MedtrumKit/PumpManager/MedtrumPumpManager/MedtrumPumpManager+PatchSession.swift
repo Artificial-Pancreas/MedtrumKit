@@ -359,6 +359,7 @@ public extension MedtrumPumpManager {
             state.patchSessionEnded = false
             state.activationSentAt = nil
             state.initialReservoir = nil
+            forgetOtherControllerOfOldPatch(sessionStarts: true)
             let recordsTakenUp = sessionWasEnded && !patchId.isEmpty && !state.patchId.isEmpty &&
                 patchId.toUInt64() & 0xFFFF == state.patchId.toUInt64() & 0xFFFF
             if !recordsTakenUp {
@@ -487,6 +488,7 @@ public extension MedtrumPumpManager {
         state.sessionToken = Data()
         state.initialReservoir = nil
         state.patchSessionEnded = true
+        forgetOtherControllerOfOldPatch(sessionStarts: false)
         state.activationSentAt = nil
         state.lastSync = Date.now
         state.basalState = .suspended

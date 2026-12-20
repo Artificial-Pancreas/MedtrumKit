@@ -466,8 +466,8 @@ public class MedtrumPumpState: RawRepresentable {
     public var loanTempBasalStart: Date?
 
     /// See `ExclusiveDeviceControl.otherControllerDetectedAt`: set as another controller is found to have commanded the
-    /// patch (`MedtrumPumpManager.otherControllerFound`), no command goes to it while it is - a take or a release
-    /// clears it.
+    /// patch (`MedtrumPumpManager.otherControllerFound`), no command goes to it while it is - a take, a release or
+    /// the end of the patch's session clears it.
     public var otherControllerDetectedAt: Date?
 
     /// The patch was handed off: released, or adopted from another controller - only then is another controller looked
