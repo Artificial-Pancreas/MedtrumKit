@@ -23,6 +23,9 @@ public enum MedtrumConnectError: LocalizedError {
     /// Refused: control of the patch is released to another controller - see `MedtrumPumpManager.releaseControl`.
     /// Nothing was sent, nor connected to.
     case controlReleased
+    /// Refused: another controller commanded the patch while this one held it - see
+    /// `MedtrumPumpManager.otherControllerDetectedAt`. Nothing was sent, until control is taken again.
+    case otherControllerDetected
 
     public var errorDescription: String? {
         switch self {
@@ -67,13 +70,19 @@ public enum MedtrumConnectError: LocalizedError {
             return String(localized: "No patch is active. Activate a patch first.", comment: "MedtrumError no patch session runs")
         case .controlReleased:
             return String(localized: "Another device controls the patch", comment: "MedtrumError patch controlled elsewhere")
+        case .otherControllerDetected:
+            return String(
+                localized: "Another device commanded the patch: nothing is sent to it until control is taken again",
+                comment: "MedtrumError another controller commanded the patch"
+            )
         }
     }
 
     var pumpManagerError: PumpManagerError {
         switch self {
         case .controlReleased,
-             .noActivePatch:
+             .noActivePatch,
+             .otherControllerDetected:
             return .deviceState(self)
         default:
             return .communication(self)

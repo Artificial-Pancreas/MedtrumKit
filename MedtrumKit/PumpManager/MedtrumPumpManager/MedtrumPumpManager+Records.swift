@@ -81,6 +81,9 @@ public extension MedtrumPumpManager {
             }
             guard record.type == .NORMAL else {
                 log.warning("Record \(response.sequence): \(record.type) bolus, we only deliver normal boluses")
+                doseReportLock.withLock {
+                    checkRecordForOtherController(response.sequence, of: "bolus", startingAt: record.startTime, isTempBasal: false)
+                }
                 return "not a normal bolus"
             }
 
@@ -163,7 +166,13 @@ public extension MedtrumPumpManager {
                         }
                         possiblyOurs = true
                     }
-                    warnOfBolusNotCounted(PossibleBolusRecord(record, response.sequence), possiblyOurs: possiblyOurs)
+                    let unmatched = PossibleBolusRecord(record, response.sequence)
+                    // That of a bolus of ours final from our estimate: looked up before it is taken off (`tellOfBolusRecord`)
+                    let finalOfOurs = finalWithoutRecordIndex(of: unmatched) != nil
+                    warnOfBolusNotCounted(unmatched, possiblyOurs: possiblyOurs)
+                    if !possiblyOurs, !finalOfOurs {
+                        checkRecordForOtherController(response.sequence, of: "bolus", startingAt: record.startTime, isTempBasal: false)
+                    }
                     return "unmatched"
                 }
 
@@ -191,6 +200,9 @@ public extension MedtrumPumpManager {
 
             guard record.type == .ABSOLUTE_TEMP else {
                 log.info("Record \(response.sequence): \(record.type) segment, we only set absolute temp basals - not ours")
+                doseReportLock.withLock {
+                    checkRecordForOtherController(response.sequence, of: "temp basal", startingAt: record.startTime, isTempBasal: true)
+                }
                 return "not an absolute temp basal"
             }
 
@@ -236,6 +248,7 @@ public extension MedtrumPumpManager {
                     "Record \(response.sequence): temp basal of \(record.rate) U/h at \(record.startTime) matches no " +
                         "dose of ours, not imported"
                 )
+                checkRecordForOtherController(response.sequence, of: "temp basal", startingAt: record.startTime, isTempBasal: true)
                 return "unmatched"
             }
 
@@ -397,8 +410,24 @@ public extension MedtrumPumpManager {
     }
 
     private func tellOfBolusRecord(_ unmatched: PossibleBolusRecord) {
+        if let index = finalWithoutRecordIndex(of: unmatched) {
+            let final = state.bolusesFinalWithoutRecord.remove(at: index)
+            log.info(
+                "Record \(unmatched.sequence) is that of the bolus of \(final.units) U sent at \(final.sentAt), final from our " +
+                    "estimate already"
+            )
+            explain(unmatched.sequence, delivered: unmatched.delivered, from: unmatched.startTime, by: final)
+            return
+        }
+
+        tellOfBolusNotCounted(unmatched)
+    }
+
+    /// Where `unmatched` is among the boluses of ours final from our estimate (`bolusesFinalWithoutRecord`) - see
+    /// `tellOfBolusRecord` - nil if it is none's. Only under `doseReportLock`.
+    private func finalWithoutRecordIndex(of unmatched: PossibleBolusRecord) -> Int? {
         let skew = state.patchClockSkew
-        if let index = state.bolusesFinalWithoutRecord.firstIndex(where: { final in
+        return state.bolusesFinalWithoutRecord.firstIndex(where: { final in
             if let recordSequence = final.recordSequence, recordSequence == unmatched.sequence {
                 return true
             }
@@ -414,17 +443,7 @@ public extension MedtrumPumpManager {
                 return releasedBolusRecordBounds(units: final.units, sentAt: final.sentAt).contains(unmatched.startTime)
             }
             return abs(unmatched.startTime.timeIntervalSince(final.sentAt.addingTimeInterval(skew))) <= Self.recordMatchWindow
-        }) {
-            let final = state.bolusesFinalWithoutRecord.remove(at: index)
-            log.info(
-                "Record \(unmatched.sequence) is that of the bolus of \(final.units) U sent at \(final.sentAt), final from our " +
-                    "estimate already"
-            )
-            explain(unmatched.sequence, delivered: unmatched.delivered, from: unmatched.startTime, by: final)
-            return
-        }
-
-        tellOfBolusNotCounted(unmatched)
+        })
     }
 
     private func explain(_ sequence: Int, delivered: Double, from startTime: Date, by final: BolusFinalWithoutRecord) {

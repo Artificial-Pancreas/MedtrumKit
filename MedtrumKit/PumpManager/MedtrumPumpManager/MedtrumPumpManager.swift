@@ -355,6 +355,9 @@ public class MedtrumPumpManager: DeviceManager {
 
         reportBolusFromLastRun()
 
+        // Before the status is taken: checked against what this controller had until then
+        let otherControllerFound = fullSync && checkFullStatusForOtherController(syncResponse, firstOfLink: duringReconnect)
+
         StateSyncer.sync(
             syncResponse: syncResponse,
             state: state,
@@ -362,6 +365,9 @@ public class MedtrumPumpManager: DeviceManager {
             duringReconnect: duringReconnect,
             fullSync: fullSync
         )
+        if otherControllerFound {
+            notifyStateDidChange()
+        }
 
         // The patch answered a take
         if awaitsControlReady.value {

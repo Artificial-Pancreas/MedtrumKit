@@ -192,6 +192,13 @@ public class MedtrumPumpState: RawRepresentable {
         takeUpPending = rawValue["takeUpPending"] as? Bool ?? false
         loanTempBasalStart = rawValue["loanTempBasalStart"] as? Date
         otherControllerDetectedAt = rawValue["otherControllerDetectedAt"] as? Date
+        lastContactAt = rawValue["lastContactAt"] as? Date
+        unlinkedSpans = (rawValue["unlinkedSpans"] as? [[String: Date]] ?? []).compactMap { raw in
+            guard let start = raw["start"], let end = raw["end"], end >= start else {
+                return nil
+            }
+            return DateInterval(start: start, end: end)
+        }
 
         settleOrphanedUncertainDeliveries(at: Date.now)
     }
@@ -353,6 +360,10 @@ public class MedtrumPumpState: RawRepresentable {
         value["controlTakenAtSequence"] = controlTakenAtSequence
         value["loanTempBasalStart"] = loanTempBasalStart
         value["otherControllerDetectedAt"] = otherControllerDetectedAt
+        value["lastContactAt"] = lastContactAt
+        if !unlinkedSpans.isEmpty {
+            value["unlinkedSpans"] = unlinkedSpans.map { ["start": $0.start, "end": $0.end] }
+        }
         if takeUpPending {
             value["takeUpPending"] = true
         }
@@ -454,9 +465,27 @@ public class MedtrumPumpState: RawRepresentable {
     /// `MedtrumPumpManager.isLoanEnd`. Saved, for a run killed during that read.
     public var loanTempBasalStart: Date?
 
-    /// See `ExclusiveDeviceControl.otherControllerDetectedAt`. Nothing sets it yet - see `MedtrumPumpManager`; a take
+    /// See `ExclusiveDeviceControl.otherControllerDetectedAt`: set as another controller is found to have commanded the
+    /// patch (`MedtrumPumpManager.otherControllerFound`), no command goes to it while it is - a take or a release
     /// clears it.
     public var otherControllerDetectedAt: Date?
+
+    /// The patch was handed off: released, or adopted from another controller - only then is another controller looked
+    /// for (`MedtrumPumpManager.looksForOtherController`)
+    var isHandedOff: Bool {
+        releasedAt != nil || controlTakenAt != nil
+    }
+
+    /// When this controller holding the patch was last in touch with it - a full status, a command going out - on the
+    /// manager's clock: another controller can have reached it only since. Kept for a patch handed off only, nil from a
+    /// release until the first full status after the take.
+    public var lastContactAt: Date?
+
+    /// The spans this controller held control of the patch but not its link - from its last contact to the first status
+    /// of the link that ended it - on the manager's clock, oldest first: a temp basal or a bolus that started in one,
+    /// matching no command of ours, another controller started (`MedtrumPumpManager.checkRecordForOtherController`).
+    /// Those of the last day, a few dozen at most; none from a release, or a take that lifts a refusal, on.
+    public var unlinkedSpans: [DateInterval] = []
 
     /// Whether record `sequence` was written while another controller held the patch: past the newest record known at
     /// the release, up to the one the first status after the take named - every one past the release while that is not

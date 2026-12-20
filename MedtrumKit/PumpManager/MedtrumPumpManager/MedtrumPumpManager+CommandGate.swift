@@ -59,6 +59,14 @@ public extension MedtrumPumpManager {
             return
         }
 
+        // Another controller commanded the patch: no command goes out until control is taken again - see
+        // `otherControllerFound`. Statuses are read as ever.
+        guard !isCommand || state.otherControllerDetectedAt == nil else {
+            log.warning("Another controller commanded the patch: command refused until control is taken again")
+            completion(.otherControllerDetected)
+            return
+        }
+
         let command = isCommand ? beginCommand() : nil
 
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
@@ -87,6 +95,19 @@ public extension MedtrumPumpManager {
                     guard !self.state.patchSessionEnded else {
                         self.log.warning("The patch session ended before the command went out, failing it")
                         completion(.noActivePatch)
+                        return
+                    }
+                    // Or found by the status of the connect, or while it waited
+                    let refused = self.doseReportLock.withLock { () -> Bool in
+                        guard self.state.otherControllerDetectedAt == nil else {
+                            return true
+                        }
+                        self.noteContact()
+                        return false
+                    }
+                    guard !refused else {
+                        self.log.warning("Another controller commanded the patch: command refused until control is taken again")
+                        completion(.otherControllerDetected)
                         return
                     }
                     completion(error)

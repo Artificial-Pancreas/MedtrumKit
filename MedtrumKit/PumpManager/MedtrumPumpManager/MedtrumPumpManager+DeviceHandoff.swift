@@ -130,6 +130,10 @@ public extension MedtrumPumpManager {
             state.controlTakenAtSequence = nil
             state.takeUpPending = false
             state.loanTempBasalStart = nil
+            // The other controller holds it from here: nothing of it is looked for, nor refused
+            state.otherControllerDetectedAt = nil
+            state.lastContactAt = nil
+            state.unlinkedSpans = []
             return nil
         }
         commandLock.unlock()
@@ -155,22 +159,33 @@ public extension MedtrumPumpManager {
     /// is reached. Readiness follows as `deviceManagerControlDidBecomeReady`, once: at the first status, or the connect,
     /// whichever comes first. Nothing of the doses or the records' bookkeeping changes; the first status naming the newest
     /// record ends the window (`MedtrumPumpState.takeUpPending`).
+    ///
+    /// Held, after another controller was found to have commanded the patch: commands go out again, and what that one
+    /// did so far is no longer looked for - only what another does from here on (`otherControllerFound`).
     func takeControl() {
-        let tookBack = controlLock.withLock {
-            doseReportLock.withLock { () -> Bool in
+        let (tookBack, lifted) = controlLock.withLock {
+            doseReportLock.withLock { () -> (Bool, Bool) in
+                let lifted = state.otherControllerDetectedAt != nil
                 state.otherControllerDetectedAt = nil
+                if lifted {
+                    state.unlinkedSpans = []
+                    noteContact()
+                }
                 guard state.isControlReleased else {
-                    return false
+                    return (false, lifted)
                 }
                 state.isControlReleased = false
                 state.controlTakenAt = now()
                 state.controlTakenAtSequence = nil
                 state.takeUpPending = true
-                return true
+                return (true, lifted)
             }
         }
         if tookBack {
             log.info("Taking control of the patch back")
+            notifyStateDidChange()
+        } else if lifted {
+            log.info("Control taken again after another controller commanded the patch: commands go to it again")
             notifyStateDidChange()
         }
 
@@ -286,10 +301,9 @@ extension MedtrumPumpManager: ExclusiveDeviceControl {
         "patchId", "pumpState", "patchSessionEnded", "reservoir", "reservoirReadAt", "battery", "patchActivatedAt"
     ]
 
-    /// Never set: nothing the patch tells on reaching it shows another controller used it since. Its records and statuses
-    /// look the same for a temp basal or a bolus the other controller set as for one of ours whose answer was lost, or
-    /// set in a run killed before the host saved it - and those are told of as ever (uncertain delivery, a bolus not
-    /// counted). Saved; a take clears it.
+    /// When a temp basal or a bolus was found that another controller started while this one held the patch, not its
+    /// link - see `MedtrumPumpManager+OtherController.swift`. While set, no command goes to the patch; statuses and
+    /// records are read as ever, the link kept. Saved; a take or a release clears it.
     public var otherControllerDetectedAt: Date? {
         state.otherControllerDetectedAt
     }

@@ -342,7 +342,12 @@ enum RecordSyncer {
         if isOurs {
             pumpManager.noteAnsweredBolusRecordTaken(by: response)
         }
+        let detectedBefore = pumpManager.state.otherControllerDetectedAt
         let outcome = applied ?? (isOurs ? pumpManager.reconcile(response) : "not this patch's record")
+        // Another controller found by it (`MedtrumPumpManager.checkRecordForOtherController`): the host told now
+        if detectedBefore == nil, pumpManager.state.otherControllerDetectedAt != nil {
+            pumpManager.notifyStateDidChange()
+        }
         log(
             response,
             requested: requested,
