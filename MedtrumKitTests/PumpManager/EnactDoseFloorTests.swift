@@ -2,82 +2,50 @@ import LoopKit
 @testable import MedtrumKit
 import XCTest
 
-private final class RecordingBluetoothManager: BluetoothManager {
-    private let lock = NSLock()
-    private var recorded: [any MedtrumBasePacketProtocol] = []
-
-    var packets: [any MedtrumBasePacketProtocol] {
-        lock.withLock { recorded }
-    }
-
-    override func ensureConnected(_ completion: @escaping (MedtrumConnectError?) -> Void) {
-        completion(nil)
-    }
-
-    override func write(_ packet: any MedtrumBasePacketProtocol) -> MedtrumWriteResult<Any> {
-        lock.withLock { recorded.append(packet) }
-        return .success(data: ())
-    }
-}
-
-final class EnactDoseFloorTests: XCTestCase {
-    private var pumpManager: MedtrumPumpManager!
-    private var bluetooth: RecordingBluetoothManager!
+final class EnactDoseFloorTests: MedtrumManagerTestCase {
+    private static let patchStart = Date.fromMedtrumSeconds(0x17A8_8697)
 
     override func setUp() {
-        let state = MedtrumPumpState(nil)
-        state.pumpState = .active
-        state.patchSessionEnded = false
-        state.basalState = .active
-        bluetooth = RecordingBluetoothManager(knownPeripheralIdentifier: nil, restoresState: false)
-        pumpManager = MedtrumPumpManager(state: state, bluetooth: bluetooth)
-    }
+        super.setUp()
 
-    private func step(_ data: Data, at index: Int) -> Int {
-        Int(data[data.startIndex + index]) | Int(data[data.startIndex + index + 1]) << 8
-    }
-
-    private func enactTempBasal(_ unitsPerHour: Double) {
-        let done = expectation(description: "temp basal")
-        pumpManager.enactTempBasal(doseId: UUID(), unitsPerHour: unitsPerHour, for: .minutes(30)) { error in
-            XCTAssertNil(error)
-            done.fulfill()
-        }
-        wait(for: [done], timeout: 2)
-    }
-
-    private func enactBolus(_ units: Double) {
-        let done = expectation(description: "bolus")
-        pumpManager.enactBolus(doseId: UUID(), units: units, activationType: .manualNoRecommendation) { error in
-            XCTAssertNil(error)
-            done.fulfill()
-        }
-        wait(for: [done], timeout: 2)
+        let state = activePatchState(patchId: 236, scheduledRate: 0.6, sequence: 122, reservoir: 168.6)
+        alignPatchClock(state, patchTime: Self.patchStart)
+        makeManager(state)
     }
 
     private func assertTempBasal(_ unitsPerHour: Double, step expected: Int, file: StaticString = #filePath, line: UInt = #line) {
-        enactTempBasal(unitsPerHour)
+        let rate = Double(expected) / 20
+        link.script(CommandType.SET_TEMP_BASAL, PatchBytes.segmentAnswer(
+            command: CommandType.SET_TEMP_BASAL,
+            type: .ABSOLUTE_TEMP,
+            rate: rate,
+            sequence: 123,
+            patchId: 236,
+            start: Self.patchStart
+        ))
+        XCTAssertNil(commandTempBasal(unitsPerHour, duration: .minutes(30)), file: file, line: line)
+        settle()
 
-        let packets = bluetooth.packets
-        XCTAssertEqual(packets.count, 1, file: file, line: line)
-        guard let packet = packets.first as? SetTempBasalPacket else {
-            return XCTFail("Expected SetTempBasalPacket, got \(packets)", file: file, line: line)
+        XCTAssertEqual(link.writes.count, 1, file: file, line: line)
+        guard let packet = link.writes.first?.packet as? SetTempBasalPacket else {
+            return XCTFail("Expected SetTempBasalPacket, got \(link.writes)", file: file, line: line)
         }
-        XCTAssertEqual(step(packet.getRequestBytes(), at: 1), expected, file: file, line: line)
-        XCTAssertEqual(packet.rate, Double(expected) / 20, accuracy: 1e-9, file: file, line: line)
+        XCTAssertEqual(steps(of: packet), expected, file: file, line: line)
+        XCTAssertEqual(packet.rate, rate, accuracy: 1e-9, file: file, line: line)
         XCTAssertEqual(pumpManager.state.basalDose.type, .tempBasal, file: file, line: line)
-        XCTAssertEqual(pumpManager.state.basalDose.value, Double(expected) / 20, accuracy: 1e-9, file: file, line: line)
+        XCTAssertEqual(pumpManager.state.basalDose.value, rate, accuracy: 1e-9, file: file, line: line)
     }
 
     private func assertBolus(_ units: Double, step expected: Int, file: StaticString = #filePath, line: UInt = #line) {
-        enactBolus(units)
+        link.script(CommandType.SET_BOLUS, fragments: "0f13280000007b00ec009786a8178900")
+        XCTAssertNil(commandBolus(units), file: file, line: line)
+        settle()
 
-        let packets = bluetooth.packets
-        XCTAssertEqual(packets.count, 1, file: file, line: line)
-        guard let packet = packets.first as? SetBolusPacket else {
-            return XCTFail("Expected SetBolusPacket, got \(packets)", file: file, line: line)
+        XCTAssertEqual(link.writes.count, 1, file: file, line: line)
+        guard let packet = link.writes.first?.packet as? SetBolusPacket else {
+            return XCTFail("Expected SetBolusPacket, got \(link.writes)", file: file, line: line)
         }
-        XCTAssertEqual(step(packet.getRequestBytes(), at: 1), expected, file: file, line: line)
+        XCTAssertEqual(steps(of: packet), expected, file: file, line: line)
         XCTAssertEqual(packet.bolusAmount, Double(expected) / 20, accuracy: 1e-9, file: file, line: line)
         guard let dose = pumpManager.state.bolusDose else {
             return XCTFail("Expected a bolus dose", file: file, line: line)
@@ -114,19 +82,12 @@ final class EnactDoseFloorTests: XCTestCase {
     }
 
     func testBolusBelowMinimumFailsWithoutWrite() {
-        let done = expectation(description: "bolus")
-        pumpManager.enactBolus(doseId: UUID(), units: 0.03, activationType: .manualNoRecommendation) { error in
-            guard case let .deviceState(deviceError)? = error,
-                  case .isBelowMinimumBolus? = deviceError as? MedtrumConnectError
-            else {
-                XCTFail("Expected isBelowMinimumBolus, got \(String(describing: error))")
-                return done.fulfill()
-            }
-            done.fulfill()
+        let error = commandBolus(0.03)
+        guard case let .deviceState(deviceError)? = error, case .isBelowMinimumBolus? = deviceError as? MedtrumConnectError else {
+            return XCTFail("Expected isBelowMinimumBolus, got \(String(describing: error))")
         }
-        wait(for: [done], timeout: 2)
 
-        XCTAssertEqual(bluetooth.packets.count, 0)
+        XCTAssertEqual(link.writes.count, 0)
         XCTAssertNil(pumpManager.state.bolusDose)
     }
 
@@ -134,7 +95,7 @@ final class EnactDoseFloorTests: XCTestCase {
         for (index, rate) in MedtrumPumpManager.onboardingSupportedBasalRates.enumerated() {
             XCTAssertEqual(pumpManager.roundToSupportedBasalRate(unitsPerHour: rate), rate, "rate \(rate)")
             let packet = SetTempBasalPacket(rate: rate, duration: .minutes(30))
-            XCTAssertEqual(step(packet.getRequestBytes(), at: 1), index, "rate \(rate)")
+            XCTAssertEqual(steps(of: packet), index, "rate \(rate)")
         }
     }
 }
